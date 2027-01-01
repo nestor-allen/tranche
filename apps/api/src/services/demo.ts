@@ -7,6 +7,7 @@ import { conflict } from '../errors.ts';
 import type { DealInput, InvestorInput } from '../inputs.ts';
 import { allocatePledges, pledge, recordPayment, signCommitment } from './commitments.ts';
 import { closeDeal, createDeal, openDeal } from './deals.ts';
+import { deployCapital } from './exits.ts';
 import { certifyInvestor, createInvestor, setKycStatus } from './investors.ts';
 
 const DEMO_DOMAIN = 'demo.example'; // reserved TLD: can never be a real address
@@ -73,9 +74,11 @@ export function loadDemo(ctx: Ctx): Promise<{ deals: number; investors: number }
       ownershipPct: null, prefRate: rate('0.08'), prefMethod: 'SIMPLE', carryRate: rate('0.2'), catchUpRate: rate('0'),
     } satisfies Partial<DealInput>;
     const percentFee = (r: string, years: number): DealInput['fee'] => ({ type: 'PERCENT', rate: rate(r), years });
-    const pledgeAll = async (at: Ctx, dealId: string, pledges: readonly (readonly [string, string])[]) => {
+    const pledgeAll = async (at: Ctx, dealId: string, pledges: readonly (readonly [investorId: string, amount: string, reference?: string])[]) => {
       const ids: string[] = [];
-      for (const [investorId, amount] of pledges) ids.push((await pledge(at, { dealId, investorId, amount: money(amount) })).id);
+      for (const [investorId, amount, reference] of pledges) {
+        ids.push((await pledge(at, { dealId, investorId, amount: money(amount) }, reference ? () => reference : undefined)).id);
+      }
       return ids;
     };
     const sign = (at: Ctx, id: string, name: string) => signCommitment(at, id, name);
@@ -95,6 +98,7 @@ export function loadDemo(ctx: Ctx): Promise<{ deals: number; investors: number }
       await pay(daysAgo(418 - i * 3), signed.id, money(signed.amountDue!));
     }
     await closeDeal(daysAgo(405), northlight.id);
+    await deployCapital(daysAgo(404), { dealId: northlight.id, on: businessDate(daysAgo(404).now()), requestId: randomUUID() });
 
     // 2. Mid-raise: one commitment at each stage.
     const harbourline = await createDeal(daysAgo(24), {
@@ -104,7 +108,7 @@ export function loadDemo(ctx: Ctx): Promise<{ deals: number; investors: number }
     });
     await openDeal(daysAgo(23), harbourline.id);
     const [paid, partial, unpaid] = await pledgeAll(daysAgo(21), harbourline.id, [
-      [amelie, '60000'], [cedar, '100000'], [trust, '50000'], [grace, '25000'], [sam, '15000'],
+      [amelie, '60000', 'TR-HB2AME'], [cedar, '100000', 'TR-HB2CED'], [trust, '50000', 'TR-HB2MAC'], [grace, '25000', 'TR-HB2GRA'], [sam, '15000'],
     ]);
     await allocatePledges(daysAgo(18), harbourline.id);
     const paidInFull = await sign(daysAgo(16), paid!, 'Amélie Tremblay');

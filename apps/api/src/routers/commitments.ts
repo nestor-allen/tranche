@@ -1,4 +1,4 @@
-import { allocationInput, cancelInput, id, paymentInput, pledgeInput, signInput } from '../inputs.ts';
+import { allocationInput, cancelInput, id, paymentInput, pledgeInput, refundInput, signInput } from '../inputs.ts';
 import * as commitments from '../services/commitments.ts';
 import { procedure, router } from '../trpc.ts';
 
@@ -11,5 +11,6 @@ export const commitmentsRouter = router({
   setAllocation: procedure.input(allocationInput).mutation(({ ctx, input }) => commitments.setAllocation(ctx, input.id, input.amount)),
   sign: procedure.input(signInput).mutation(({ ctx, input }) => commitments.signCommitment(ctx, input.id, input.signedName)),
   recordPayment: procedure.input(paymentInput).mutation(({ ctx, input }) => commitments.recordPayment(ctx, input)),
+  refund: procedure.input(refundInput).mutation(({ ctx, input }) => commitments.recordRefund(ctx, input)),
   cancel: procedure.input(cancelInput).mutation(({ ctx, input }) => commitments.cancelCommitment(ctx, input.id, input.reason)),
 });

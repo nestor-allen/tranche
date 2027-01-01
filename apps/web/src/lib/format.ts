@@ -33,3 +33,11 @@ export const moment = (iso: string): string => momentFormat.format(new Date(iso)
 
 /** Today in Eastern time, matching the server's business date. */
 export const today = (): string => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Toronto' }).format(new Date());
+
+/** "23.4%" of a total, or a dash when there is nothing to share. */
+export function shareOf(part: string, whole: string): string {
+  return money(whole).isZero() ? '—' : `${new Decimal(part).div(whole).times(100).toFixed(1)}%`;
+}
+
+/** Money back per dollar invested, e.g. "2.30x". */
+export const multiple = (total: string, capital: string): string => `${new Decimal(total).div(capital).toFixed(2)}x`;

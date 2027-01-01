@@ -17,6 +17,12 @@
   --color-warn-wash: #fdf1dd;
   --color-danger: #a32020;
   --color-danger-wash: #fbe9e8;
+  /* Waterfall tiers, in payout order. Cool = investors, warm = GP. Checked for color-blind separation between neighbours. */
+  --color-tier-roc: #257de0;
+  --color-tier-pref: #00b894;
+  --color-tier-catchup: #f47230;
+  --color-tier-residual: #6a4ce2;
+  --color-tier-carry: #f2a600;
 }
 
 @layer base {

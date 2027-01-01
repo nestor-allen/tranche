@@ -1,6 +1,6 @@
-import { commitments, deals } from '@tranche/db';
-import { type FeeTerms, type Money, ZERO, sum, toAmountString } from '@tranche/engine';
-import { desc, eq, sql } from 'drizzle-orm';
+import { commitments, deals, journalEntries, ledgerEntries } from '@tranche/db';
+import { type FeeTerms, type IsoDate, type Money, ZERO, sum, toAmountString } from '@tranche/engine';
+import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import { type Ctx, businessDate, inTransaction } from '../context.ts';
 import { blocked, notFound } from '../errors.ts';
 import type { DealInput } from '../inputs.ts';
@@ -41,7 +41,15 @@ async function totalsByDeal(ctx: Ctx): Promise<Map<string, Totals>> {
   }]));
 }
 
-function toDto(deal: DealRow, totals: Totals = { pledged: ZERO, allocated: ZERO, signed: ZERO, funded: ZERO, investors: 0 }) {
+/** When each deal's capital was wired to the company, read from the ledger. */
+async function deploymentsByDeal(ctx: Ctx): Promise<Map<string, IsoDate>> {
+  const rows = await ctx.db.select({ dealId: journalEntries.dealId, on: journalEntries.effectiveOn }).from(ledgerEntries)
+    .innerJoin(journalEntries, eq(journalEntries.id, ledgerEntries.journalEntryId))
+    .where(and(eq(ledgerEntries.account, 'INVESTMENT'), gt(ledgerEntries.amount, ZERO)));
+  return new Map(rows.flatMap((row) => (row.dealId ? [[row.dealId, row.on]] : [])));
+}
+
+function toDto(deal: DealRow, deployedOn: IsoDate | null = null, totals: Totals = { pledged: ZERO, allocated: ZERO, signed: ZERO, funded: ZERO, investors: 0 }) {
   const fee = feeTerms(deal);
   return {
     id: deal.id,
@@ -59,6 +67,7 @@ function toDto(deal: DealRow, totals: Totals = { pledged: ZERO, allocated: ZERO,
     carryRate: deal.carryRate.toFixed(),
     catchUpRate: deal.catchUpRate.toFixed(),
     closingDate: deal.closingDate,
+    deployedOn,
     totals: {
       pledged: toAmountString(totals.pledged),
       allocated: toAmountString(totals.allocated),
@@ -71,17 +80,15 @@ function toDto(deal: DealRow, totals: Totals = { pledged: ZERO, allocated: ZERO,
 export type DealDto = ReturnType<typeof toDto>;
 
 export async function listDeals(ctx: Ctx): Promise<DealDto[]> {
-  const [rows, totals] = await Promise.all([
-    ctx.db.select().from(deals).orderBy(desc(deals.createdAt), deals.name),
-    totalsByDeal(ctx),
-  ]);
-  return rows.map((row) => toDto(row, totals.get(row.id)));
+  const rows = await ctx.db.select().from(deals).orderBy(desc(deals.createdAt), deals.name);
+  const [totals, deployments] = [await totalsByDeal(ctx), await deploymentsByDeal(ctx)];
+  return rows.map((row) => toDto(row, deployments.get(row.id), totals.get(row.id)));
 }
 
 export async function getDeal(ctx: Ctx, id: string): Promise<DealDto> {
   const [row] = await ctx.db.select().from(deals).where(eq(deals.id, id));
   if (!row) throw notFound('Deal');
-  return toDto(row, (await totalsByDeal(ctx)).get(id));
+  return toDto(row, (await deploymentsByDeal(ctx)).get(id), (await totalsByDeal(ctx)).get(id));
 }
 
 /**

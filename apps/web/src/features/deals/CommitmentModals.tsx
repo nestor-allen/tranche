@@ -43,6 +43,27 @@ export function PaymentModal({ commitment: c, onClose }: Props) {
   );
 }
 
+export function RefundModal({ commitment: c, onClose }: Props) {
+  const [amount, setAmount] = useState(c.refundable);
+  const [paidOn, setPaidOn] = useState(today);
+  const [requestId] = useState(() => crypto.randomUUID());
+  const refund = useMutation(trpc.commitments.refund.mutationOptions({ onSuccess: onClose }));
+  return (
+    <Modal title={`Refund ${c.investorName}`} onClose={onClose}>
+      <form className="space-y-4" onSubmit={onSubmit(() => refund.mutate({ commitmentId: c.id, amount: cleanMoney(amount), paidOn, requestId }))}>
+        <p className="text-sm">
+          {c.status === 'FUNDED' ? 'They paid more than they owed.' : 'Return their deposit in full and you can then cancel the commitment.'} This records a wire you have already sent.
+        </p>
+        <TextField label="Amount refunded (CAD)" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)}
+          hint={`Up to ${cad(c.refundable)}`} error={fieldError(refund.error, 'amount')} />
+        <TextField label="Date sent" type="date" max={today()} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} error={fieldError(refund.error, 'paidOn')} />
+        <ErrorNote error={refund.error} />
+        <Button type="submit" variant="primary" busy={refund.isPending}>Record refund</Button>
+      </form>
+    </Modal>
+  );
+}
+
 export function CancelModal({ commitment: c, onClose }: Props) {
   const [reason, setReason] = useState('');
   const cancel = useMutation(trpc.commitments.cancel.mutationOptions({ onSuccess: onClose }));

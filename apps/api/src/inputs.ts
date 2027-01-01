@@ -90,3 +90,30 @@ export const paymentInput = z.object({
   requestId: z.uuid(),
 });
 export type PaymentInput = z.output<typeof paymentInput>;
+
+export const refundInput = z.object({ commitmentId: z.uuid(), amount: positiveMoney, paidOn: isoDate, requestId: z.uuid() });
+export type RefundInput = z.output<typeof refundInput>;
+
+export const statementInput = z.object({
+  filename: text('File name'),
+  csv: z.string().min(1, 'The file is empty').max(1_000_000, 'The file is larger than 1 MB'),
+});
+export const assignInput = z.object({
+  transactionId: z.uuid(),
+  commitmentId: z.uuid(),
+  /** Leave out to assign everything that is left on the wire. */
+  amount: positiveMoney.optional(),
+});
+export const transactionId = z.object({ transactionId: z.uuid() });
+
+export const deployInput = z.object({ dealId: z.uuid(), on: isoDate, requestId: z.uuid() });
+export const exitInput = z.object({
+  dealId: z.uuid(),
+  valuation: nonNegativeMoney,
+  ownershipPct: fraction.refine((v) => v.gt(0), 'Ownership must be greater than zero'),
+  expenses: nonNegativeMoney,
+  eventDate: isoDate,
+  requestId: z.uuid(),
+});
+export type ExitInput = z.output<typeof exitInput>;
+export const payoutInput = z.object({ distributionId: z.uuid(), paidOn: isoDate, requestId: z.uuid() });

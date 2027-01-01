@@ -72,6 +72,9 @@ export type Tone = keyof typeof TONES;
 const STATUS: Record<string, [Tone, string]> = {
   DRAFT: ['neutral', 'Draft'], OPEN: ['progress', 'Open'], CLOSED: ['done', 'Closed'], EXITED: ['done', 'Exited'], CANCELLED: ['neutral', 'Cancelled'],
   PLEDGED: ['neutral', 'Pledged'], SIGNED: ['progress', 'Signed'], FUNDED: ['done', 'Funded'],
+  MATCHED: ['progress', 'Booked'], NEEDS_REVIEW: ['warn', 'Needs review'], UNMATCHED: ['warn', 'Unidentified'],
+  IGNORED: ['warn', 'Not booked'], DUPLICATE: ['neutral', 'Already recorded'],
+  FINAL: ['progress', 'Ready to pay'], PAID: ['done', 'Paid'],
   NOT_STARTED: ['neutral', 'Not started'], PENDING: ['warn', 'Pending'], APPROVED: ['progress', 'Approved'], REJECTED: ['danger', 'Rejected'],
 };
 

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   type Db, accreditationCertifications, bankImports, bankTransactions, commitmentEvents, commitments, deals,
   distributionAllocations, distributions, investors, journalEntries, ledgerEntries,
+  reconciliationMatches,
 } from '../src/index.ts';
 import { createTestDb } from '../src/testing.ts';
 
@@ -149,6 +150,58 @@ describe('ledger triggers', () => {
   });
 });
 
+describe('treasury triggers', () => {
+  const wire = async (amount: string, over: Partial<typeof bankTransactions.$inferInsert> = {}) => {
+    const [file] = await db.insert(bankImports).values({ filename: 'x.csv', fileSha256: `sha-${++n}` }).returning();
+    const [row] = await db.insert(bankTransactions).values({
+      importId: file!.id, fingerprint: `fp-${++n}`, postedOn: '2026-03-02', amount: m(amount), description: 'WIRE', ...over,
+    }).returning();
+    return row!;
+  };
+  const target = async () => (await newSigned((await newDeal()).id, m('25000'), ZERO)).commitment.id;
+  const match = (bankTransactionId: string, commitmentId: string, amount: string) =>
+    db.insert(reconciliationMatches).values({ bankTransactionId, commitmentId, amount: m(amount), matchedBy: 'MANUAL' });
+
+  it('never lets matches exceed the wire, for money in or out', async () => {
+    const [a, b] = [await target(), await target()];
+    const incoming = await wire('100');
+    await match(incoming.id, a, '60');
+    expect(await rejection(match(incoming.id, b, '40.01'))).toMatch(/exceed bank transaction/);
+    await match(incoming.id, b, '40');
+    const refund = await wire('-50');
+    expect(await rejection(match(refund.id, a, '-50.01'))).toMatch(/exceed/);
+    expect(await rejection(match(refund.id, a, '50'))).toMatch(/opposite sign/);
+    await match(refund.id, a, '-50');
+  });
+  it('holds even when two matches run at the same time', async () => {
+    const [a, b, { id }] = [await target(), await target(), await wire('100')];
+    let second: Promise<string> | undefined;
+    await db.transaction(async (tx) => {
+      await tx.insert(reconciliationMatches).values({ bankTransactionId: id, commitmentId: a, amount: m('70'), matchedBy: 'MANUAL' });
+      second = rejection(match(id, b, '70'));
+      await Promise.race([second.catch(() => {}), new Promise((resolve) => setTimeout(resolve, 200))]);
+    });
+    expect(await second).toMatch(/exceed/);
+  });
+  it('keeps matches and bank facts immutable', async () => {
+    const row = await wire('100');
+    await match(row.id, await target(), '100');
+    expect(await rejection(db.update(reconciliationMatches).set({ amount: m('1') }))).toMatch(/append-only/);
+    expect(await rejection(db.update(bankTransactions).set({ amount: m('1') }).where(eq(bankTransactions.id, row.id)))).toMatch(/immutable/);
+    expect(await rejection(db.delete(bankTransactions).where(eq(bankTransactions.id, row.id)))).toMatch(/cannot be deleted/);
+  });
+  it('links a duplicate only to one manual entry for the same amount', async () => {
+    const manual = await wire('100', { matchKey: 'TR-X' });
+    const duplicate = { status: 'DUPLICATE' as const, duplicateOfId: manual.id };
+    expect(await rejection(wire('99', duplicate))).toMatch(/same amount/);
+    expect(await rejection(wire('100', { ...duplicate, duplicateOfId: (await wire('100')).id }))).toMatch(/manual entry/);
+    expect(await rejection(wire('100', { status: 'DUPLICATE' }))).toMatch(/bank_transactions_duplicate/);
+    const row = await wire('100', duplicate);
+    expect(await rejection(wire('100', duplicate))).toMatch(/duplicate_of_id_unique/);
+    expect(await rejection(match(row.id, await target(), '100'))).toMatch(/is a duplicate/);
+  });
+});
+
 describe('distribution triggers', () => {
   const draft = async (allocated: string) => {
     const deal = await newDeal();
@@ -180,6 +233,17 @@ describe('distribution triggers', () => {
     expect(await rejection(setStatus('DRAFT'))).toMatch(/finalized/);
     await setStatus('PAID');
     expect(await rejection(db.delete(distributions).where(eq(distributions.id, dist.id)))).toMatch(/finalized/);
+  });
+  it('allows only one finalized exit per deal', async () => {
+    const first = await draft('90');
+    await first.setStatus('FINAL');
+    const { id, netProceeds, ...copy } = first.dist;
+    expect([id, netProceeds]).toBeTruthy();
+    const [again] = await db.insert(distributions).values({ ...copy, status: 'DRAFT' }).returning();
+    await db.insert(distributionAllocations).values({
+      distributionId: again!.id, commitmentId: first.allocation.commitmentId, tier: 'RETURN_OF_CAPITAL', amount: m('90'),
+    });
+    expect(await rejection(db.update(distributions).set({ status: 'FINAL' }).where(eq(distributions.id, again!.id)))).toMatch(/one_exit_per_deal/);
   });
   it('allows one GP row per tier and only GP rows in GP tiers', async () => {
     const { dist, allocation } = await draft('90');

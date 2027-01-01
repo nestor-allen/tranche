@@ -36,6 +36,28 @@ describe('demo syndicate', () => {
   });
 });
 
+describe('sample statement', () => {
+  it('shows every reconciliation case against the demo', async () => {
+    const api = t.api();
+    const result = await api.treasury.importSample();
+    expect(result).toMatchObject({ duplicates: 2, matched: 2, needsReview: 3, unmatched: 2, outgoing: 1, alreadyImported: 0 });
+    expect(result.rejected).toHaveLength(2);
+
+    const rows = await api.treasury.transactions();
+    expect(new Set(rows.map((r) => r.reviewReason))).toEqual(new Set([null, 'COMMITMENT_NOT_PAYABLE', 'NAME_AND_AMOUNT', 'NAME_ONLY']));
+    const deal = (await api.deals.list()).find((d) => d.name.startsWith('Harbourline'))!;
+    const status = Object.fromEntries((await api.commitments.byDeal({ id: deal.id })).map((c) => [c.investorName, [c.status, c.variance]]));
+    expect(status).toMatchObject({
+      'Amélie Tremblay': ['FUNDED', '0.00'], 'Cedar & Stone Holdings Inc.': ['FUNDED', '250.00'], 'MacLeod Family Trust': ['SIGNED', '-750.00'],
+    });
+    expect((await api.treasury.summary()).variance).toBe('0.00');
+  });
+
+  it('is the same file on a later day, so it cannot be imported twice', async () => {
+    await expectError(t.api(new Date('2026-06-20T16:00:00Z')).treasury.importSample(), 'CONFLICT', /already imported/);
+  });
+});
+
 describe('over HTTP', () => {
   const call = async (method: 'GET' | 'POST', path: string, input?: unknown, ctx = t.ctx()) => {
     const app = buildApp(ctx);

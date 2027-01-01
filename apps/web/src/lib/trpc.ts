@@ -17,6 +17,9 @@ type Outputs = inferRouterOutputs<AppRouter>;
 export type Inputs = inferRouterInputs<AppRouter>;
 export type Deal = Outputs['deals']['get'];
 export type Investor = Outputs['investors']['get'];
+export type Exit = NonNullable<Outputs['exits']['byDeal']>;
+export type BankTransaction = Outputs['treasury']['transactions'][number];
+export type ImportSummary = Outputs['treasury']['importStatement'];
 export type Commitment = Outputs['commitments']['byDeal'][number];
 
 export type ApiError = TRPCClientErrorLike<AppRouter> | null;

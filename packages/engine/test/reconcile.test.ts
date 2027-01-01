@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   type BankRow, type JournalEntry, type ReconcilableCommitment,
-  accountBalances, add, money, parseBankAmount, parseBankRow, postPayment, postUnappliedReceipt, reconcile, sub, sum, ZERO,
+  accountBalances, add, money, parseBankAmount, parseBankRow, postPayment, postUnappliedReceipt, postUnappliedRelease, reconcile, sub, sum, ZERO,
 } from '../src/index.ts';
 import { arbMoney, m } from './helpers.ts';
 
@@ -124,9 +124,10 @@ describe('bank to ledger reconciliation', () => {
   it('moves an unidentified deposit without counting the cash twice', () => {
     const entries = [
       postUnappliedReceipt(m('25500'), '2026-03-02'),
+      postUnappliedRelease(m('25500'), '2026-03-04'),
       ...postPayment({
         commitmentId: 'A', allocated: m('25000'), fee: m('500'), receivedBefore: ZERO, payment: m('25500'),
-        effectiveOn: '2026-03-04', source: 'UNAPPLIED_CASH',
+        effectiveOn: '2026-03-04',
       }),
     ];
     expect(accountBalances(entries).get('CASH')!.toFixed(2)).toBe('25500.00');

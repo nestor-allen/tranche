@@ -1,17 +1,16 @@
 import { randomInt } from 'node:crypto';
+import { bankTransactions, commitmentEvents, commitments, deals, investors, reconciliationMatches } from '@tranche/db';
 import {
-  bankImports, bankTransactions, commitmentEvents, commitments, deals, investors, journalEntries, ledgerEntries, reconciliationMatches,
-} from '@tranche/db';
-import {
-  type CommitmentAction, type IsoDate, type Money, type TransitionError, ZERO, add, allocateDeal, calculateAmountDue, formatCad,
-  paymentStatus, postPayment, sub, sum, toAmountString, transition,
+  type CommitmentAction, type IsoDate, type Money, type ReconcilableCommitment, type TransitionError, ZERO, add, allocateDeal, calculateAmountDue,
+  formatCad, max, neg, paymentStatus, postPayment, postRefund, sub, sum, toAmountString, transition,
 } from '@tranche/engine';
 import { type SQL, asc, eq, sql } from 'drizzle-orm';
 import { type Ctx, businessDate, inTransaction } from '../context.ts';
 import { blocked, invalid, notFound, onDuplicate } from '../errors.ts';
-import type { PaymentInput } from '../inputs.ts';
+import type { PaymentInput, RefundInput } from '../inputs.ts';
 import { type DealRow, feeTerms, lockDeal } from './deals.ts';
 import { getInvestor, latestCertifications } from './investors.ts';
+import { type BankTransactionRow, assertNotOnStatement, inTreasury, postEntries, recordCash } from './ledger.ts';
 
 type CommitmentRow = typeof commitments.$inferSelect;
 
@@ -60,6 +59,7 @@ async function selectCommitments(ctx: Ctx, where: SQL) {
       paymentStatus: payable && due ? paymentStatus(received, due.amountDue) : null,
       /** Negative: still owed by the investor. Positive: refund owed to them. */
       variance: payable && due ? toAmountString(sub(received, due.amountDue)) : null,
+      refundable: toAmountString(payable ? refundableAmount(c, received) : ZERO),
       paymentReference: c.paymentReference,
       signedOn: c.signedAt && businessDate(c.signedAt),
       fundedOn: c.fundedAt,
@@ -88,10 +88,10 @@ export async function getHistory(ctx: Ctx, id: string) {
 
 // ── Changing ──────────────────────────────────────────────────────────
 
-interface Locked { ctx: Ctx; deal: DealRow; commitment: CommitmentRow }
+export interface Locked { ctx: Ctx; deal: DealRow; commitment: CommitmentRow }
 
 /** Runs `change` holding the deal lock, then returns the updated commitment. */
-function changeCommitment(ctx: Ctx, id: string, change: (locked: Locked) => Promise<void>): Promise<CommitmentDto> {
+export function changeCommitment(ctx: Ctx, id: string, change: (locked: Locked) => Promise<void>): Promise<CommitmentDto> {
   return inTransaction(ctx, async (tx) => {
     const [found] = await tx.db.select({ dealId: commitments.dealId }).from(commitments).where(eq(commitments.id, id));
     if (!found) throw notFound('Commitment');
@@ -227,62 +227,99 @@ export function cancelCommitment(ctx: Ctx, id: string, reason: string): Promise<
   });
 }
 
-/**
- * Books a wire entered by hand: bank transaction, match, and ledger postings.
- * Funds the commitment once the full amount due has arrived.
- */
-export function recordPayment(ctx: Ctx, input: PaymentInput): Promise<CommitmentDto> {
-  return changeCommitment(ctx, input.commitmentId, async (locked) => {
-    const { ctx: tx, deal, commitment } = locked;
-    if (commitment.status !== 'SIGNED' && commitment.status !== 'FUNDED') {
-      throw blocked('Payments can only be recorded against a signed commitment');
-    }
-    if (input.receivedOn > businessDate(tx.now())) throw invalid('The payment date cannot be in the future');
-
-    const [manualImport] = await onDuplicate(
-      'bank_imports_file_sha256_unique', 'This payment has already been recorded',
-      tx.db.insert(bankImports).values({
-        filename: 'Manual entry', fileSha256: `manual:${input.requestId}`, importedAt: tx.now(),
-      }).returning(),
-    );
-    const before = (await receivedFor(tx, commitment.id)).total;
-    const [transaction] = await tx.db.insert(bankTransactions).values({
-      importId: manualImport!.id, fingerprint: `manual:${input.requestId}`, postedOn: input.receivedOn, amount: input.amount,
-      description: `Manual entry ${commitment.paymentReference}`, status: 'MATCHED',
-    }).returning();
-    await tx.db.insert(reconciliationMatches).values({
-      bankTransactionId: transaction!.id, commitmentId: commitment.id, amount: input.amount, matchedBy: 'MANUAL',
-    });
-
-    const { total, payments } = await receivedFor(tx, commitment.id);
-    const amountDue = commitment.amountDue!;
-    const nowFunded = commitment.status === 'SIGNED' && total.gte(amountDue);
-    const fundedOn = nowFunded ? coveredOn(payments, amountDue) : null;
-
-    const [receipt, funding] = postPayment({
-      commitmentId: commitment.id, allocated: commitment.allocatedAmount!, fee: commitment.feeAmount!,
-      receivedBefore: before, payment: input.amount, effectiveOn: input.receivedOn,
-    });
-    for (const entry of [receipt, funding && { ...funding, effectiveOn: fundedOn ?? funding.effectiveOn }]) {
-      if (!entry) continue;
-      const [header] = await tx.db.insert(journalEntries).values({
-        dealId: deal.id, effectiveOn: entry.effectiveOn, memo: entry.memo, bankTransactionId: transaction!.id,
-      }).returning();
-      await tx.db.insert(ledgerEntries).values(entry.lines.map((line) => ({ ...line, journalEntryId: header!.id })));
-    }
-
-    if (nowFunded) {
-      await applyTransition(locked, { type: 'FUND', amountDue, received: total }, { fundedAt: fundedOn }, `Received ${formatCad(total)}`);
-    }
-  });
+/** What can be sent back: everything held before funding, only the excess after. */
+function refundableAmount(c: Pick<CommitmentRow, 'status' | 'amountDue'>, received: Money): Money {
+  return c.status === 'FUNDED' ? max(sub(received, c.amountDue!), ZERO) : received;
 }
 
-/** Payments can be entered out of order, so take the date the running total first covered the amount due. */
+/**
+ * Applies money in (positive) or a refund (negative) to a commitment: the match,
+ * the ledger postings, and the move to FUNDED once the full amount due is held.
+ */
+export async function applyCash(
+  locked: Locked, wire: BankTransactionRow, amount: Money, matchedBy: 'REFERENCE' | 'MANUAL',
+): Promise<void> {
+  const { ctx, deal, commitment } = locked;
+  if (commitment.status !== 'SIGNED' && commitment.status !== 'FUNDED') {
+    throw blocked('Payments can only be recorded against a signed commitment');
+  }
+  const before = (await receivedFor(ctx, commitment.id)).total;
+  const refundable = refundableAmount(commitment, before);
+  if (amount.lt(0) && neg(amount).gt(refundable)) {
+    throw invalid(refundable.isZero() ? 'There is nothing to refund on this commitment' : `At most ${formatCad(refundable)} can be refunded`);
+  }
+  await ctx.db.insert(reconciliationMatches).values({ bankTransactionId: wire.id, commitmentId: commitment.id, amount, matchedBy });
+  const links = { dealId: deal.id, bankTransactionId: wire.id };
+
+  if (amount.lt(0)) {
+    await postEntries(ctx, links, postRefund({
+      commitmentId: commitment.id, amount: neg(amount), from: commitment.status === 'FUNDED' ? 'OVERPAYMENT' : 'DEPOSIT', effectiveOn: wire.postedOn,
+    }));
+    return;
+  }
+
+  const { total, payments } = await receivedFor(ctx, commitment.id);
+  const amountDue = commitment.amountDue!;
+  const nowFunded = commitment.status === 'SIGNED' && total.gte(amountDue);
+  const fundedOn = nowFunded ? coveredOn(payments, amountDue) : null;
+  const [receipt, funding] = postPayment({
+    commitmentId: commitment.id, allocated: commitment.allocatedAmount!, fee: commitment.feeAmount!,
+    receivedBefore: before, payment: amount, effectiveOn: wire.postedOn,
+  });
+  await postEntries(ctx, links, [receipt!, ...(funding ? [{ ...funding, effectiveOn: fundedOn ?? funding.effectiveOn }] : [])]);
+  if (nowFunded) {
+    await applyTransition(locked, { type: 'FUND', amountDue, received: total }, { fundedAt: fundedOn }, `Received ${formatCad(total)}`);
+  }
+}
+
+/** Books a wire entered by hand, before or instead of importing a statement. */
+export function recordPayment(ctx: Ctx, input: PaymentInput): Promise<CommitmentDto> {
+  return inTreasury(ctx, (treasury) => changeCommitment(treasury, input.commitmentId, async (locked) => {
+    const { paymentReference, status } = locked.commitment;
+    if (status !== 'SIGNED' && status !== 'FUNDED') throw blocked('Payments can only be recorded against a signed commitment');
+    await assertNotOnStatement(locked.ctx, input.commitmentId, input.amount, input.receivedOn);
+    const wire = await recordCash(locked.ctx, {
+      amount: input.amount, on: input.receivedOn, matchKey: paymentReference, requestId: input.requestId,
+      description: `Payment ${paymentReference}`, unlabelled: 'BLOCK',
+    });
+    await applyCash(locked, wire, input.amount, 'MANUAL');
+  }));
+}
+
+/** Sends money back. Once nothing is held, an unfunded commitment can be cancelled. */
+export function recordRefund(ctx: Ctx, input: RefundInput): Promise<CommitmentDto> {
+  return inTreasury(ctx, (treasury) => changeCommitment(treasury, input.commitmentId, async (locked) => {
+    const { paymentReference } = locked.commitment;
+    const amount = neg(input.amount);
+    await assertNotOnStatement(locked.ctx, input.commitmentId, amount, input.paidOn);
+    const wire = await recordCash(locked.ctx, {
+      amount, on: input.paidOn, matchKey: paymentReference, requestId: input.requestId,
+      description: `Refund ${paymentReference}`, unlabelled: 'ADOPT',
+    });
+    await applyCash(locked, wire, amount, 'MANUAL');
+  }));
+}
+
+/** Everything the matching engine needs to know about every commitment. */
+export async function reconcilableCommitments(ctx: Ctx): Promise<ReconcilableCommitment[]> {
+  const rows = await ctx.db
+    .select({ commitment: commitments, investorName: investors.legalName, received: receivedSql })
+    .from(commitments).innerJoin(investors, eq(investors.id, commitments.investorId));
+  return rows.map(({ commitment: c, investorName, received }) => ({
+    id: c.id, investorName, paymentReference: c.paymentReference, status: c.status, amountDue: c.amountDue, alreadyReceived: received,
+  }));
+}
+
+/**
+ * Payments can be entered out of order and refunded in between, so find the date
+ * the running total covered the amount due and stayed there.
+ */
 function coveredOn(payments: readonly { postedOn: IsoDate; amount: Money }[], due: Money): IsoDate | null {
   let running = ZERO;
+  let since: IsoDate | null = null;
   for (const payment of payments) {
     running = add(running, payment.amount);
-    if (running.gte(due)) return payment.postedOn;
+    since = running.lt(due) ? null : (since ?? payment.postedOn);
   }
-  return null;
+  return since;
 }

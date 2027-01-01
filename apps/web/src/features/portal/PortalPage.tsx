@@ -1,4 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
+import type { AppRouter } from '@tranche/api';
+import type { inferRouterOutputs } from '@trpc/server';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { Badge, Button, Card, ErrorNote, Facts, Modal, PageHeader, Pending, StatusBadge, TextField } from '../../components/ui.tsx';
@@ -12,6 +14,7 @@ export function PortalPage() {
   const investor = useQuery(trpc.investors.get.queryOptions({ id }));
   const commitments = useQuery(trpc.commitments.byInvestor.queryOptions({ id }));
   const deals = useQuery(trpc.deals.list.queryOptions());
+  const payouts = useQuery(trpc.exits.byInvestor.queryOptions({ id }));
   if (!investor.data || !commitments.data || !deals.data) {
     return <Pending error={investor.error ?? commitments.error ?? deals.error} />;
   }
@@ -26,7 +29,7 @@ export function PortalPage() {
       <Card title="Your subscriptions">
         {commitments.data.length === 0 ? <p className="text-sm text-muted">Nothing yet. Pledge to an open deal below.</p> : (
           <ul className="divide-y divide-line">
-            {commitments.data.map((c) => <Subscription key={c.id} commitment={c} investor={investor.data} />)}
+            {commitments.data.map((c) => <Subscription key={c.id} commitment={c} investor={investor.data} payout={payouts.data?.find((p) => p.commitmentId === c.id)} />)}
           </ul>
         )}
       </Card>
@@ -86,7 +89,9 @@ function Onboarding({ investor }: { investor: Investor }) {
   );
 }
 
-function Subscription({ commitment: c, investor }: { commitment: Commitment; investor: Investor }) {
+type Payout = inferRouterOutputs<AppRouter>['exits']['byInvestor'][number];
+
+function Subscription({ commitment: c, investor, payout }: { commitment: Commitment; investor: Investor; payout: Payout | undefined }) {
   const [signing, setSigning] = useState(false);
   const allocated = c.allocated !== null && c.allocated !== '0.00';
   return (
@@ -113,6 +118,15 @@ function Subscription({ commitment: c, investor }: { commitment: Commitment; inv
         </div>
       )}
       {c.status === 'FUNDED' && c.fundedOn && <p className="mt-3 text-sm text-muted">Funded {day(c.fundedOn)}</p>}
+      {payout && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-brand-wash p-4 text-sm">
+          <p>
+            Exited {day(payout.eventDate)}. Your payout is <strong className="tabular-nums">{cad(payout.total)}</strong>
+            {payout.paidOn ? `, paid ${day(payout.paidOn)}.` : ', not sent yet.'}
+          </p>
+          <a href={`/files/t5013/${payout.distributionId}/${c.id}`} download className="font-semibold text-brand underline">{payout.taxYear} T5013 summary (PDF)</a>
+        </div>
+      )}
       {signing && <SignModal commitment={c} onClose={() => setSigning(false)} />}
     </li>
   );

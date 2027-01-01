@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, date, index, jsonb, pgEnum, pgTable, unique, uuid } from 'drizzle-orm/pg-core';
+import { check, date, index, jsonb, pgEnum, pgTable, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, moneyCad, rateColumn } from '../columns.ts';
 import { commitments, deals } from './deals.ts';
 
@@ -31,6 +31,8 @@ export const distributions = pgTable('distributions', {
   createdAt: createdAt(),
 }, (t) => [
   index('distributions_deal_idx').on(t.dealId),
+  // v1 models a single exit per deal.
+  uniqueIndex('one_exit_per_deal').on(t.dealId).where(sql`${t.status} <> 'DRAFT'`),
   check('distributions_ownership_range', sql`${t.ownershipPct} > 0 AND ${t.ownershipPct} <= 1`),
   check('distributions_amounts', sql`${t.exitValuation} >= 0 AND ${t.expenses} >= 0 AND ${t.expenses} <= ${t.grossProceeds}`),
 ]);

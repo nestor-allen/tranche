@@ -1,4 +1,4 @@
-import { type IsoDate, assertIsoDate } from './dates.ts';
+import { type IsoDate, assertIsoDate, daysBetween } from './dates.ts';
 import { type Money, ZERO, add, max, money, sub, sum } from './money.ts';
 
 export interface RawBankRow {
@@ -89,7 +89,7 @@ const normalise = (text: string): string => text.normalize('NFKD').replace(/\p{M
  * Whole-word matcher that tolerates banks changing punctuation ("TR-7K3QX" ->
  * "TR 7K3QX") but never matches inside a longer token (TR-10 vs TR-101).
  */
-function phraseMatcher(phrase: string): (description: string) => boolean {
+export function phraseMatcher(phrase: string): (description: string) => boolean {
   const words = normalise(phrase).match(/[\p{L}\p{N}]+/gu);
   if (!words) return () => false;
   const pattern = new RegExp(`(?<!${WORD})${words.join('[^\\p{L}\\p{N}]*')}(?!${WORD})`, 'u');
@@ -211,4 +211,62 @@ export function paymentStatus(received: Money, due: Money): PaymentStatus {
   if (received.gt(due)) return 'OVERPAID';
   if (received.eq(due)) return 'PAID';
   return received.isZero() ? 'UNPAID' : 'UNDERPAID';
+}
+
+// ── Payments a person already recorded ────────────────────────────────
+
+/** Banks post a wire up to a few days either side of the date someone writes down. */
+export const DUPLICATE_WINDOW_DAYS = 5;
+
+/** A movement recorded by hand that no statement row has confirmed yet. */
+export interface ManualEntry {
+  id: string;
+  postedOn: IsoDate;
+  /** Signed, like a bank row. */
+  amount: Money;
+  /** Text expected on the statement: a payment reference or company name. */
+  matchKey: string;
+}
+
+export interface DuplicateCheck {
+  /** Bank row id -> manual entry id: same money, so it must not be booked again. */
+  confirmed: Map<string, string>;
+  /** Same amount and dates, but nothing on the row identifies it. A person decides. */
+  possible: Map<string, string>;
+}
+
+export const withinDuplicateWindow = (a: IsoDate, b: IsoDate): boolean => Math.abs(daysBetween(a, b)) <= DUPLICATE_WINDOW_DAYS;
+
+/**
+ * Finds statement rows for money that was already recorded by hand. Each manual
+ * entry can be used once, so a genuine second wire for the same amount still counts.
+ * `otherReferences` are known references: a row naming a different one is not a duplicate.
+ */
+export function findDuplicates(
+  rows: readonly BankRow[], manualEntries: readonly ManualEntry[], otherReferences: readonly string[] = [],
+): DuplicateCheck {
+  const unused = new Map(manualEntries.map((entry) => [entry.id, { ...entry, isNamedIn: phraseMatcher(entry.matchKey) }]));
+  const referenceMatchers = otherReferences.map(phraseMatcher);
+
+  function claim(row: BankRow, named: boolean): string | undefined {
+    const [best] = [...unused.values()]
+      .filter((e) => e.amount.eq(row.amount) && withinDuplicateWindow(e.postedOn, row.postedOn) && (!named || e.isNamedIn(row.description)))
+      .sort((a, b) => Math.abs(daysBetween(a.postedOn, row.postedOn)) - Math.abs(daysBetween(b.postedOn, row.postedOn)) || (a.id < b.id ? -1 : 1));
+    if (best) unused.delete(best.id);
+    return best?.id;
+  }
+
+  const chronological = [...rows].sort((a, b) => (a.postedOn < b.postedOn ? -1 : a.postedOn > b.postedOn ? 1 : 0));
+  const result: DuplicateCheck = { confirmed: new Map(), possible: new Map() };
+  // Certain matches first, so a vague row cannot use up an entry that a labelled row confirms.
+  for (const row of chronological) {
+    const id = claim(row, true);
+    if (id) result.confirmed.set(row.id, id);
+  }
+  for (const row of chronological) {
+    if (result.confirmed.has(row.id) || referenceMatchers.some((matches) => matches(row.description))) continue;
+    const id = claim(row, false);
+    if (id) result.possible.set(row.id, id);
+  }
+  return result;
 }

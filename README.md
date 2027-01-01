@@ -24,6 +24,14 @@ npm run typecheck
 
 There is no login yet: anyone who can reach the app can act as the admin or any investor. The API listens on localhost only.
 
+## Trying the treasury and exit features
+
+1. Load the demo, open **Treasury**, and click **Import Sample Bank CSV**. The source file is `apps/api/samples/dirty-bank-statement.csv`; its dates and references are adjusted to match your demo.
+2. Work through the review queue. The difference between the books and the bank should stay at $0.00.
+3. Open **Northlight Robotics SPV LP** and choose **Model an exit**.
+
+T5013 files are mock summaries, not CRA forms. They cover one share sale per partnership and use box numbers from the CRA T4068 guide (2025).
+
 ## Money rules
 
 - Amounts are `Money` (whole cents, `decimal.js`) in TypeScript and `money_cad` (`NUMERIC(19,4)`, whole cents enforced) in Postgres. JavaScript numbers are rejected at runtime.

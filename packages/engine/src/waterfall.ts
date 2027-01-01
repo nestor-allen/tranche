@@ -157,3 +157,19 @@ export function runWaterfall({ netProceeds, eventDate, terms, lps }: WaterfallIn
     unpaidPref: sub(totalAccrued, prefTotal),
   };
 }
+
+export interface ExitInput extends Omit<WaterfallInput, 'netProceeds'> {
+  valuation: Money;
+  ownershipPct: Decimal;
+  expenses: Money;
+}
+
+export interface ExitResult extends WaterfallResult {
+  grossProceeds: Money;
+}
+
+/** Valuation to payouts. The browser simulator and the API both call this, so they cannot disagree. */
+export function calculateExit({ valuation, ownershipPct, expenses, ...waterfall }: ExitInput): ExitResult {
+  const { gross, net } = calculateExitProceeds(valuation, ownershipPct, expenses);
+  return { grossProceeds: gross, ...runWaterfall({ ...waterfall, netProceeds: net }) };
+}
