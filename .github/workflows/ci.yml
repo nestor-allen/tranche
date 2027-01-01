@@ -44,3 +44,14 @@ jobs:
       - run: npm run build
       - run: npm run db:migrate
       - run: npm test
+
+  demo-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t tranche-demo .
+      - run: docker run -d --name demo -m 512m -p 10000:10000 tranche-demo
+      - run: curl -sf --retry 30 --retry-delay 2 --retry-all-errors http://localhost:10000/health
+      - if: failure()
+        run: docker logs demo

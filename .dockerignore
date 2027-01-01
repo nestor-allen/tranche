@@ -1,0 +1,10 @@
+*
+!package.json
+!package-lock.json
+!packages
+!apps
+!demo
+**/node_modules
+**/dist
+**/test
+**/.env*

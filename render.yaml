@@ -1,0 +1,9 @@
+# Render Blueprint for the public demo: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: tranche-demo
+    runtime: docker
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass

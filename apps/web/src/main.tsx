@@ -39,6 +39,12 @@ function Layout({ nav, email }: { nav?: ReactNode; email?: string }) {
           )}
         </div>
       </header>
+      {import.meta.env['VITE_PUBLIC_DEMO'] && (
+        <p className="bg-warn-wash px-4 py-2 text-center text-sm text-warn">
+          Live demo with made-up data. Change anything: this copy is yours alone and is deleted soon after you leave. Please don’t enter real details.{' '}
+          <a href="https://github.com/nestor-allen/tranche" className="font-semibold underline">See the code</a>
+        </p>
+      )}
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6"><Outlet /></main>
     </>
   );

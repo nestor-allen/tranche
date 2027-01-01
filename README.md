@@ -148,10 +148,22 @@ npm run admin:create -- you@example.com
 
 **Demo mode** lets anyone enter the demo accounts without a password, including an administrator. `npm run dev` turns it on through `apps/api/.env.development`. It is off everywhere else unless `DEMO_MODE=true`, and turning it off ends demo sessions. Never turn it on where there is real data.
 
+## Public demo
+
+`Dockerfile` builds a self-contained demo: the app, the frontend and a throwaway Postgres in one container. `render.yaml` runs it on Render's free plan.
+
+- Each visitor gets a private copy of a prepared database, made with `CREATE DATABASE ... TEMPLATE` when they enter. Nobody sees anyone else's changes.
+- Copies are dropped after 30 minutes without use. Everything is lost when the container restarts.
+- Up to 20 visitors fit in 512 MB. When it is full, a newcomer replaces someone who has been away for 5 minutes, or is asked to come back.
+
+To try it locally: `docker build -t tranche-demo . && docker run --rm -p 10000:10000 tranche-demo`, then open http://localhost:10000.
+
+It is for made-up data only, because anyone can sign in as the administrator.
+
 ## Testing
 
 ```sh
-npm test               # all 253 tests; needs the database running
+npm test               # all 257 tests; needs the database running
 npm run test:engine    # engine only, no database
 npm run typecheck
 ```
@@ -160,11 +172,11 @@ npm run typecheck
 | --- | ---: | --- |
 | Engine | 132 | Unit tests, plus 10 [fast-check](https://fast-check.dev) properties for allocation, reconciliation, waterfall, exit accounting, valuation, IRR and regulatory reporting |
 | Database | 24 | Constraints and triggers against real PostgreSQL |
-| API | 97 | Services, HTTP responses, sign-in, access control for every endpoint, deduplication, refunds, reporting, compliance, exits and concurrency |
+| API | 101 | Services, HTTP responses, sign-in, access control for every endpoint, deduplication, refunds, reporting, compliance, exits, concurrency and the public demo |
 
 Database and API tests create a throwaway database for each test file and drop it afterwards.
 
-**Checking the tests themselves.** During development, 46 bugs were planted by hand in copies of the code, such as removing a lock or skipping the leftover cents. The tests missed five at first: an allocation tie-break, two concurrency locks, the frozen view of a published report, and a cancelled commitment in a regulatory report. Each gap now has a test, and all 46 are caught. This was a manual exercise, so it is not part of `npm test`.
+**Checking the tests themselves.** During development, 51 bugs were planted by hand in copies of the code, such as removing a lock or skipping the leftover cents. The tests missed five at first: an allocation tie-break, two concurrency locks, the frozen view of a published report, and a cancelled commitment in a regulatory report. Each gap now has a test, and all 51 are caught. This was a manual exercise, so it is not part of `npm test`.
 
 ## Scope and disclaimers
 

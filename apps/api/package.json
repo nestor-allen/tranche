@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.6",
+    "@fastify/static": "^11.0.0",
     "@tranche/db": "*",
     "@tranche/engine": "*",
     "@trpc/server": "^11.37.2",
