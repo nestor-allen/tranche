@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { investors } from '@tranche/db';
-import { type Money, money, rate } from '@tranche/engine';
+import { type Money, money, previousQuarterEnd, rate } from '@tranche/engine';
 import { like, sql } from 'drizzle-orm';
 import { type Ctx, businessDate, inTransaction } from '../context.ts';
 import { conflict } from '../errors.ts';
@@ -8,6 +8,7 @@ import type { DealInput, InvestorInput } from '../inputs.ts';
 import { allocatePledges, pledge, recordPayment, signCommitment } from './commitments.ts';
 import { closeDeal, createDeal, openDeal } from './deals.ts';
 import { deployCapital } from './exits.ts';
+import { addCompanyUpdate, addValuation, publishReport } from './reporting.ts';
 import { certifyInvestor, createInvestor, setKycStatus } from './investors.ts';
 
 export const DEMO_DOMAIN = 'demo.example'; // reserved TLD: can never be a real address
@@ -99,6 +100,26 @@ export function loadDemo(ctx: Ctx): Promise<{ deals: number; investors: number }
     }
     await closeDeal(daysAgo(405), northlight.id);
     await deployCapital(daysAgo(404), { dealId: northlight.id, on: businessDate(daysAgo(404).now()), requestId: randomUUID() });
+
+    // Four quarters of reporting: a priced round along the way, last quarter published, this one ready to review.
+    const latest = previousQuarterEnd(businessDate(tx.now()));
+    const quarters = [latest];
+    for (let i = 0; i < 3; i++) quarters.unshift(previousQuarterEnd(quarters[0]!));
+    for (const [i, [revenue, cash, monthlyBurn, headcount, highlights]] of ([
+      ['210000', '2600000', '185000', 14, 'First two warehouse pilots went live. Gross margin is still thin while units are built by hand.'],
+      ['340000', '2045000', '190000', 17, 'Signed a three-year contract with a national grocer. Lost one pilot to a competitor.'],
+      ['515000', '8150000', '240000', 23, 'Closed a $7 million Series A. Hiring for field support in Calgary and Mississauga.'],
+      ['690000', '7390000', '255000', 28, 'Revenue grew by a third over the quarter. A parts shortage pushed 12 installations into next quarter.'],
+    ] as const).entries()) {
+      await addCompanyUpdate(tx, {
+        dealId: northlight.id, periodEnd: quarters[i]!, revenue: money(revenue), cash: money(cash), monthlyBurn: money(monthlyBurn), headcount, highlights,
+      });
+    }
+    await addValuation(tx, {
+      dealId: northlight.id, asOf: quarters[2]!, companyValue: money('18000000'), ownershipPct: rate('0.0425'), basis: 'PRICED_ROUND',
+      note: 'Series A at $18 million post-money. New shares diluted the partnership from 5% to 4.25%.',
+    });
+    await publishReport(tx, quarters[2]!);
 
     // 2. Mid-raise: one commitment at each stage.
     const harbourline = await createDeal(daysAgo(24), {

@@ -50,6 +50,13 @@
       "when": 1798813728341,
       "tag": "0006_users",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798814686278,
+      "tag": "0007_portfolio_reporting",
+      "breakpoints": true
     }
   ]
 }

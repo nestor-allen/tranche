@@ -41,3 +41,13 @@ export function shareOf(part: string, whole: string): string {
 
 /** Money back per dollar invested, e.g. "2.30x". */
 export const multiple = (total: string, capital: string): string => `${new Decimal(total).div(capital).toFixed(2)}x`;
+
+/** "2.25x" from a ratio the server worked out, or a dash. */
+export const times = (ratio: string | null): string => (ratio === null ? '—' : `${new Decimal(ratio).toFixed(2)}x`);
+
+/** "34.5%" from a fraction, to one decimal. */
+export const percent1 = (fraction: string): string => `${new Decimal(fraction).times(100).toFixed(1)}%`;
+
+export const runway = (months: number | null): string => (months === null ? 'Not burning cash' : `${months} ${months === 1 ? 'month' : 'months'}`);
+
+export const BASIS = { PRICED_ROUND: 'Priced round', ESTIMATE: 'Syndicate estimate', WRITE_DOWN: 'Write-down' };

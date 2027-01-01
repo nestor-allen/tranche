@@ -4,11 +4,17 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RequestCtx } from './context.ts';
 import { notFound } from './errors.ts';
+import { periodInput } from './inputs.ts';
 import { getExitByDistribution } from './services/exits.ts';
+import { getPublishedStatement } from './services/reporting.ts';
+import { renderStatementPdf } from './statementPdf.ts';
 import { SAMPLE_FILENAME, buildSampleStatement } from './services/sample.ts';
 import { renderT5013Csv, renderT5013Pdf } from './tax.ts';
 
 const params = z.object({ distributionId: z.uuid(), recipient: z.union([z.uuid(), z.literal('gp')]) });
+
+/** ASCII only: header values cannot carry accented names. */
+const slug = (name: string) => name.normalize('NFD').replace(/[^\w ]/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'partner';
 
 /** Plain GET routes, because browsers download files from links. */
 export function registerDownloads(app: FastifyInstance, requestContext: (req: FastifyRequest, res: FastifyReply) => Promise<RequestCtx>): void {
@@ -51,10 +57,17 @@ export function registerDownloads(app: FastifyInstance, requestContext: (req: Fa
       const exit = await getExitByDistribution(ctx, distributionId);
       const partner = exit.recipients.find((r) => r.commitmentId === (recipient === 'gp' ? null : recipient));
       if (!partner || (user.role !== 'ADMIN' && partner.investorId !== user.investorId)) throw notFound('Partner');
-      // ASCII only: header values cannot carry accented names.
-      const slug = partner.name.normalize('NFD').replace(/[^\w ]/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'partner';
-      return reply.type('application/pdf').header('content-disposition', `attachment; filename="t5013-${exit.taxYear}-${slug}.pdf"`)
+      return reply.type('application/pdf').header('content-disposition', `attachment; filename="t5013-${exit.taxYear}-${slug(partner.name)}.pdf"`)
         .send(await renderT5013Pdf(exit, partner));
+    });
+
+    files.get('/files/reports/:periodEnd/:investorId', async (request, reply) => {
+      const { ctx, user } = await signedIn(request, reply);
+      const { periodEnd, investorId } = periodInput.extend({ investorId: z.uuid() }).parse(request.params);
+      if (user.role !== 'ADMIN' && user.investorId !== investorId) throw notFound('Report');
+      const { statement, publishedAt } = await getPublishedStatement(ctx, periodEnd, investorId);
+      return reply.type('application/pdf').header('content-disposition', `attachment; filename="report-${periodEnd}-${slug(statement.investorName)}.pdf"`)
+        .send(await renderStatementPdf(statement, periodEnd, publishedAt));
     });
   });
 }

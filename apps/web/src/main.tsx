@@ -10,6 +10,9 @@ import { ExitPage } from './features/exits/ExitPage.tsx';
 import { DealsPage } from './features/deals/DealsPage.tsx';
 import { InvestorsPage } from './features/investors/InvestorsPage.tsx';
 import { PortalPage } from './features/portal/PortalPage.tsx';
+import { HoldingPage } from './features/portfolio/HoldingPage.tsx';
+import { PortfolioPage } from './features/portfolio/PortfolioPage.tsx';
+import { ReportPage } from './features/portfolio/ReportPage.tsx';
 import { TreasuryPage } from './features/treasury/TreasuryPage.tsx';
 import './index.css';
 import { restart, useSession } from './lib/session.ts';
@@ -44,6 +47,7 @@ const ADMIN_NAV = (
     <NavLink to="/deals" className={navClass}>Deals</NavLink>
     <NavLink to="/investors" className={navClass}>Investors</NavLink>
     <NavLink to="/treasury" className={navClass}>Treasury</NavLink>
+    <NavLink to="/portfolio" className={navClass}>Portfolio</NavLink>
   </>
 );
 
@@ -83,6 +87,9 @@ function App() {
         <Route path="/deals/:id" element={<DealPage />} />
         <Route path="/deals/:id/edit" element={<DealFormPage />} />
         <Route path="/deals/:id/exit" element={<ExitPage />} />
+        <Route path="/portfolio" element={<PortfolioPage />} />
+        <Route path="/portfolio/reports/:periodEnd" element={<ReportPage />} />
+        <Route path="/portfolio/:id" element={<HoldingPage />} />
         <Route path="/treasury" element={<TreasuryPage />} />
         <Route path="/investors" element={<InvestorsPage />} />
         <Route path="/set-password" element={<SetPasswordPage />} />

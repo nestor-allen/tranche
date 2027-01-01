@@ -42,7 +42,7 @@ async function totalsByDeal(ctx: Ctx): Promise<Map<string, Totals>> {
 }
 
 /** When each deal's capital was wired to the company, read from the ledger. */
-async function deploymentsByDeal(ctx: Ctx): Promise<Map<string, IsoDate>> {
+export async function deploymentsByDeal(ctx: Ctx): Promise<Map<string, IsoDate>> {
   const rows = await ctx.db.select({ dealId: journalEntries.dealId, on: journalEntries.effectiveOn }).from(ledgerEntries)
     .innerJoin(journalEntries, eq(journalEntries.id, ledgerEntries.journalEntryId))
     .where(and(eq(ledgerEntries.account, 'INVESTMENT'), gt(ledgerEntries.amount, ZERO)));

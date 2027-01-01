@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   type Db, accreditationCertifications, bankImports, bankTransactions, commitmentEvents, commitments, deals,
   distributionAllocations, distributions, investors, journalEntries, ledgerEntries,
-  reconciliationMatches, users,
+  companyUpdates, reconciliationMatches, reportPeriods, users, valuations,
 } from '../src/index.ts';
 import { createTestDb } from '../src/testing.ts';
 
@@ -322,4 +322,22 @@ it('links every investor login to a record, and no administrator to one', async 
   const [investor] = await db.insert(investors).values({ type: 'INDIVIDUAL', legalName: 'Login', email: 'login@example.com', province: 'ON' }).returning();
   expect(await rejection(db.insert(users).values({ email: 'a@example.com', role: 'INVESTOR' }))).toMatch(/users_investor_link/);
   expect(await rejection(db.insert(users).values({ email: 'a@example.com', role: 'ADMIN', investorId: investor!.id }))).toMatch(/users_investor_link/);
+});
+
+describe('reporting', () => {
+  it('keeps valuations, updates and published periods exactly as entered', async () => {
+    const { id: dealId } = await newDeal();
+    await db.insert(valuations).values({ dealId, asOf: '2026-03-01', companyValue: m('100'), ownershipPct: rate('0.05'), basis: 'ESTIMATE', note: 'x' });
+    await db.insert(reportPeriods).values({ periodEnd: '2026-03-31', publishedAt: new Date() });
+    expect(await rejection(db.update(valuations).set({ companyValue: m('200') }))).toMatch(/append-only/);
+    expect(await rejection(db.delete(valuations))).toMatch(/append-only/);
+    expect(await rejection(db.update(reportPeriods).set({ publishedAt: new Date() }))).toMatch(/append-only/);
+  });
+
+  it('accepts company updates only for whole quarters', async () => {
+    const { id: dealId } = await newDeal();
+    const add = (periodEnd: string) => db.insert(companyUpdates).values({ dealId, periodEnd, revenue: m('1'), cash: m('1'), monthlyBurn: m('0'), highlights: 'x' });
+    for (const end of ['2026-03-31', '2026-06-30', '2026-09-30', '2026-12-31']) await add(end);
+    for (const other of ['2026-03-30', '2026-04-30', '2026-07-01']) expect(await rejection(add(other))).toMatch(/quarter_end/);
+  });
 });

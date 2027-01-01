@@ -26,6 +26,8 @@ export type Deal = Outputs['deals']['get'];
 /** A deal as investors see it, without what others have put in. */
 export type OpenDealTerms = Outputs['portal']['openDeals'][number];
 export type Investor = Outputs['investors']['get'];
+export type Holding = Outputs['reporting']['portfolio']['holdings'][number];
+export type InvestorReport = Outputs['portal']['reports'][number];
 export type Exit = NonNullable<Outputs['exits']['byDeal']>;
 export type BankTransaction = Outputs['treasury']['transactions'][number];
 export type ImportSummary = Outputs['treasury']['importStatement'];

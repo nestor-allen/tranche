@@ -19,3 +19,24 @@ export function assertIsoDate(date: IsoDate): void {
 export function daysBetween(from: IsoDate, to: IsoDate): number {
   return Math.round((toUtc(to) - toUtc(from)) / MS_PER_DAY);
 }
+
+const pad = (n: number): string => String(n).padStart(2, '0');
+const lastDayOfQuarter = (year: number, quarter: number): IsoDate => `${year}-${pad(quarter * 3)}-${quarter === 1 || quarter === 4 ? 31 : 30}`;
+const quarterOf = (date: IsoDate): [year: number, quarter: number] => {
+  assertIsoDate(date);
+  return [Number(date.slice(0, 4)), Math.ceil(Number(date.slice(5, 7)) / 3)];
+};
+
+export const isQuarterEnd = (date: IsoDate): boolean => lastDayOfQuarter(...quarterOf(date)) === date;
+
+/** The last quarter end strictly before a date. */
+export function previousQuarterEnd(date: IsoDate): IsoDate {
+  const [year, quarter] = quarterOf(date);
+  return quarter === 1 ? lastDayOfQuarter(year - 1, 4) : lastDayOfQuarter(year, quarter - 1);
+}
+
+/** "2026-12-31" -> "Q4 2026" */
+export function quarterLabel(date: IsoDate): string {
+  const [year, quarter] = quarterOf(date);
+  return `Q${quarter} ${year}`;
+}

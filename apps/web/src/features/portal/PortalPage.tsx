@@ -6,6 +6,7 @@ import { Badge, Button, Card, ErrorNote, Facts, Modal, PageHeader, Pending, Stat
 import { cad, cleanMoney, day, outstanding } from '../../lib/format.ts';
 import { type Commitment, type Investor, type OpenDealTerms, trpc } from '../../lib/trpc.ts';
 import { termFacts } from '../deals/terms.ts';
+import { Reports } from './Reports.tsx';
 import { CertificationForm } from './CertificationForm.tsx';
 
 export function PortalPage() {
@@ -22,6 +23,7 @@ export function PortalPage() {
     <div className="mx-auto max-w-3xl space-y-5">
       <PageHeader title={investor.data.legalName} subtitle={investor.data.email} />
       <Onboarding investor={investor.data} />
+      <Reports />
       <Card title="Your subscriptions">
         {commitments.data.length === 0 ? <p className="text-sm text-muted">Nothing yet. Pledge to an open deal below.</p> : (
           <ul className="divide-y divide-line">

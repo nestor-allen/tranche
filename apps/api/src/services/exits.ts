@@ -32,7 +32,7 @@ export function deployCapital(ctx: Ctx, input: { dealId: string; on: IsoDate; re
   });
 }
 
-const waterfallTerms = (deal: DealRow): WaterfallTerms => ({
+export const waterfallTerms = (deal: DealRow): WaterfallTerms => ({
   prefRate: deal.prefRate, prefMethod: deal.prefMethod, carryRate: deal.carryRate, catchUpRate: deal.catchUpRate,
 });
 

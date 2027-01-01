@@ -5,6 +5,7 @@ Angel syndicate and fund administration for Canadian private deals, from investo
 - **Onboarding:** NI 45-106 accredited investor self-certification, Form 45-106F9 risk acknowledgement, mock KYC
 - **Syndication:** deal terms, pro-rata allocation, and a `PLEDGED → SIGNED → FUNDED` commitment lifecycle
 - **Treasury:** bank CSV import, deduplication, a review queue, and refunds
+- **Portfolio reporting:** valuations, company updates, and quarterly investor reports with net multiples and IRR
 - **Exits:** waterfall simulator, payouts, and mock T5013 summaries
 
 TypeScript throughout: React, Vite and Tailwind CSS; Fastify and tRPC; PostgreSQL 16 with Drizzle ORM.
@@ -29,8 +30,9 @@ To use a different database, set `DATABASE_URL` in your shell. The default is in
 1. **Sign in and load the data.** Open <http://localhost:5173>, click **Enter as syndicate admin**, then **Load Demo Syndicate**. You get eight investors and four deals: one closed, one part-way through raising, one oversubscribed, and one draft.
 2. **Scale back an oversubscribed deal.** Open **Maple Grid Energy SPV LP**, which has $325,000 pledged against a $250,000 target, and click **Allocate 4 unsigned pledges**.
 3. **Reconcile a messy bank statement.** Open **Treasury** and click **Import Sample Bank CSV**. The [source file](apps/api/samples/dirty-bank-statement.csv) has mangled references, mixed date formats, a short payment, an overpayment, and unreadable rows. Work through the review queue and watch **Unexplained difference** stay at $0.00.
-4. **Model an exit.** Open **Northlight Robotics SPV LP** and click **Model an exit**. Move the sale price to see the waterfall change, then finalize it, record the payouts, and download the T5013 summaries.
-5. **See the investor's side.** Sign out, then enter as one of the demo investors, such as Raj Patel.
+4. **Publish a quarterly report.** Open **Portfolio**, click **Review and publish** on the latest quarter, and publish it. Each investor's value is after carry.
+5. **Model an exit.** Open **Northlight Robotics SPV LP** and click **Model an exit**. Move the sale price to see the waterfall change, then finalize it, record the payouts, and download the T5013 summaries.
+6. **See the investor's side.** Sign out, then enter as one of the demo investors, such as Raj Patel.
 
 ## Architecture
 
@@ -94,6 +96,15 @@ These hold even if application code has a bug:
 | Matches cannot add up to more than the wire | Row-locking trigger |
 | A finalized distribution pays out exactly its net proceeds, then freezes | Triggers |
 | Imported bank facts cannot be edited or deleted | Trigger |
+| Valuations, company updates and published reports are append-only | Triggers |
+
+### Reported values agree with the waterfall
+
+An investor's reported value is what they would receive if the company were sold at its latest valuation on the report date. It comes from the same waterfall as a real exit, so investor values plus GP carry always equal the value of the whole stake.
+
+- **Returns are net.** Fees count as money paid in, and values are after carry. IRR is money-weighted (Actual/365) and is not shown for less than a year.
+- **Reports use only what had happened by their date.** Later valuations, payments and exits are left out.
+- **Publishing freezes the figures.** Each statement is stored as sent. A later correction is a new entry and shows up in the next quarter.
 
 ### A wire is counted once
 
@@ -107,9 +118,9 @@ Only an exact payment reference is booked automatically. Anything inferred from 
 
 | | Administrator | Investor |
 | --- | --- | --- |
-| Deals, treasury, exits, identity decisions | Yes | No |
+| Deals, treasury, portfolio, exits, identity decisions | Yes | No |
 | Certify, pledge and sign | No | Only for themselves |
-| T5013 summaries | Every partner | Only their own |
+| Quarterly reports and T5013 summaries | Everyone's | Only their own, once published |
 
 - **The API enforces roles.** Investor endpoints take the investor from the session, never from the request.
 - **Passwords** are hashed with scrypt, and repeated sign-in attempts are rate limited.
@@ -126,26 +137,27 @@ npm run admin:create -- you@example.com
 ## Testing
 
 ```sh
-npm test               # all 224 tests; needs the database running
+npm test               # all 242 tests; needs the database running
 npm run test:engine    # engine only, no database
 npm run typecheck
 ```
 
 | Suite | Tests | Covers |
 | --- | ---: | --- |
-| Engine | 118 | Unit tests, plus 7 [fast-check](https://fast-check.dev) properties for allocation, reconciliation, waterfall and exit accounting |
-| Database | 21 | Constraints and triggers against real PostgreSQL |
-| API | 85 | Services, HTTP responses, sign-in, access control for every endpoint, deduplication, refunds, exits and concurrency |
+| Engine | 127 | Unit tests, plus 9 [fast-check](https://fast-check.dev) properties for allocation, reconciliation, waterfall, exit accounting, valuation and IRR |
+| Database | 23 | Constraints and triggers against real PostgreSQL |
+| API | 92 | Services, HTTP responses, sign-in, access control for every endpoint, deduplication, refunds, reporting, exits and concurrency |
 
 Database and API tests create a throwaway database for each test file and drop it afterwards.
 
-**Checking the tests themselves.** During development, 28 bugs were planted by hand in copies of the code, such as removing a lock or skipping the leftover cents. The tests missed three at first: an allocation tie-break and two concurrency locks. Each gap now has a test, and all 28 are caught. This was a manual exercise, so it is not part of `npm test`.
+**Checking the tests themselves.** During development, 37 bugs were planted by hand in copies of the code, such as removing a lock or skipping the leftover cents. The tests missed four at first: an allocation tie-break, two concurrency locks, and the frozen view of a published report. Each gap now has a test, and all 37 are caught. This was a manual exercise, so it is not part of `npm test`.
 
 ## Scope and disclaimers
 
 - **Not set up for hosting.** Both servers listen on localhost only. To host it, put it behind HTTPS, set `NODE_ENV=production` so cookies are sent over HTTPS only, and keep demo mode off. There is no email verification, two-factor sign-in or email delivery, and rate limits are kept in memory for a single server process.
 - **T5013 files are mock summaries, not CRA forms. Do not file them.** They cover a single share sale per partnership and use box numbers from the CRA's 2025 T4068 guide. Box 151 shows the full capital gain, which is this project's reading and has not been confirmed by a tax professional.
 - **Compliance steps are simulated.** KYC is a status change, signatures are typed names, and the NI 45-106 and Form 45-106F9 text is summarized. No SINs or identity documents are collected.
+- **Reported values are unaudited estimates.** They are only as good as the valuations entered, and IRR dates each investment when it was fully paid.
 - **Not included:** currencies other than CAD, GST/HST on fees, and more than one exit per deal.
 
 Nothing here is legal, tax or investment advice.

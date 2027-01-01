@@ -8,3 +8,4 @@ export * from './waterfall.ts';
 export * from './commitment.ts';
 export * from './accreditation.ts';
 export * from './t5013.ts';
+export * from './performance.ts';

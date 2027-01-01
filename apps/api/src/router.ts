@@ -4,6 +4,7 @@ import { dealsRouter } from './routers/deals.ts';
 import { investorsRouter } from './routers/investors.ts';
 import { exitsRouter } from './routers/exits.ts';
 import { portalRouter } from './routers/portal.ts';
+import { reportingRouter } from './routers/reporting.ts';
 import { treasuryRouter } from './routers/treasury.ts';
 import { isDemoLoaded, loadDemo } from './services/demo.ts';
 import { createCallerFactory, demoAdminProcedure, router } from './trpc.ts';
@@ -11,6 +12,7 @@ import { createCallerFactory, demoAdminProcedure, router } from './trpc.ts';
 export const appRouter = router({
   auth: authRouter,
   portal: portalRouter,
+  reporting: reportingRouter,
   deals: dealsRouter,
   investors: investorsRouter,
   commitments: commitmentsRouter,

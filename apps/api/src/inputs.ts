@@ -1,4 +1,4 @@
-import { type Money, assertIsoDate, money, rate } from '@tranche/engine';
+import { type Money, assertIsoDate, isQuarterEnd, money, rate } from '@tranche/engine';
 import { z } from 'zod';
 
 const parsed = <T>(parse: (value: string) => T, message: string) =>
@@ -126,3 +126,26 @@ export const exitInput = z.object({
 });
 export type ExitInput = z.output<typeof exitInput>;
 export const payoutInput = z.object({ distributionId: z.uuid(), paidOn: isoDate, requestId: z.uuid() });
+
+export const valuationInput = z.object({
+  dealId: z.uuid(),
+  asOf: isoDate,
+  companyValue: nonNegativeMoney,
+  ownershipPct: fraction.refine((v) => v.gt(0), 'Ownership must be greater than zero'),
+  basis: z.enum(['PRICED_ROUND', 'ESTIMATE', 'WRITE_DOWN']),
+  note: text('Reason', 1000),
+});
+export type ValuationInput = z.output<typeof valuationInput>;
+
+const quarterEnd = isoDate.refine(isQuarterEnd, 'Choose the last day of a quarter');
+export const periodInput = z.object({ periodEnd: quarterEnd });
+export const companyUpdateInput = z.object({
+  dealId: z.uuid(),
+  periodEnd: quarterEnd,
+  revenue: nonNegativeMoney,
+  cash: nonNegativeMoney,
+  monthlyBurn: nonNegativeMoney,
+  headcount: z.int('Enter a whole number').min(0, 'Headcount cannot be negative').max(1_000_000, 'Headcount is too large').nullable(),
+  highlights: text('Highlights', 2000),
+});
+export type CompanyUpdateInput = z.output<typeof companyUpdateInput>;
