@@ -2,6 +2,8 @@
 
 Angel syndicate and fund administration for Canadian private deals, from investor onboarding to tax summaries. Every financial calculation reconciles to the cent, and PostgreSQL enforces that independently of the application code.
 
+**[Try the live demo](https://tranche-demo.onrender.com)**. No sign-up needed, and your changes stay private to you. It sleeps when unused, so the first load can take a minute or two.
+
 - **Onboarding:** NI 45-106 accredited investor self-certification, Form 45-106F9 risk acknowledgement, mock KYC
 - **Syndication:** deal terms, pro-rata allocation, and a `PLEDGED → SIGNED → FUNDED` commitment lifecycle
 - **Treasury:** bank CSV import, deduplication, a review queue, and refunds
@@ -11,7 +13,7 @@ Angel syndicate and fund administration for Canadian private deals, from investo
 
 TypeScript throughout: React, Vite and Tailwind CSS; Fastify and tRPC; PostgreSQL 16 with Drizzle ORM.
 
-> **This is a portfolio project for local evaluation.** Its tax documents are mock summaries, and demo mode skips passwords. See [Scope and disclaimers](#scope-and-disclaimers).
+> **This is a portfolio project, not for real investments.** Its tax documents are mock summaries, and demo mode skips passwords. See [Scope and disclaimers](#scope-and-disclaimers).
 
 ## Run it locally
 
