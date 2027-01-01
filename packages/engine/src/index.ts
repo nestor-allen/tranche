@@ -6,3 +6,4 @@ export * from './reconcile.ts';
 export * from './ledger.ts';
 export * from './waterfall.ts';
 export * from './commitment.ts';
+export * from './accreditation.ts';

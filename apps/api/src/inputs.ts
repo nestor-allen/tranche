@@ -1,0 +1,92 @@
+import { type Money, assertIsoDate, money, rate } from '@tranche/engine';
+import { z } from 'zod';
+
+const parsed = <T>(parse: (value: string) => T, message: string) =>
+  z.string().trim().transform((value, ctx) => {
+    try {
+      return parse(value);
+    } catch {
+      ctx.addIssue({ code: 'custom', message });
+      return z.NEVER;
+    }
+  });
+
+/** Money travels as strings like "25000.00"; JSON numbers are floats. */
+const amount = parsed(money, 'Enter a dollar amount with at most two decimals');
+export const nonNegativeMoney = amount.refine((v: Money) => v.gte(0), 'Amount cannot be negative');
+export const positiveMoney = amount.refine((v: Money) => v.gt(0), 'Amount must be greater than zero');
+
+/** Fractions: "0.02" is 2%. Matches NUMERIC(9,6). */
+const fraction = parsed(rate, 'Enter a valid rate')
+  .refine((v) => v.decimalPlaces() <= 6, 'Rates can have at most four decimals as a percentage')
+  .refine((v) => v.lte(1), 'Rate cannot exceed 100%');
+
+export const isoDate = parsed((value) => {
+  assertIsoDate(value);
+  return value;
+}, 'Enter a valid date');
+
+const text = (label: string, max = 200) =>
+  z.string().trim().min(1, `${label} is required`).max(max, `${label} is too long`);
+
+export const id = z.object({ id: z.uuid() });
+
+const fee = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('NONE') }),
+  z.object({ type: z.literal('FLAT'), amount: positiveMoney }),
+  z.object({
+    type: z.literal('PERCENT'),
+    rate: fraction.refine((v) => v.gt(0), 'Fee rate must be greater than zero'),
+    years: z.int().min(1, 'Fee must cover at least one year').max(10, 'Fee can cover at most ten years'),
+  }),
+]);
+
+export const dealInput = z.object({
+  name: text('Deal name'),
+  companyName: text('Company name'),
+  targetAmount: positiveMoney,
+  minCommitment: positiveMoney,
+  ownershipPct: fraction.refine((v) => v.gt(0), 'Ownership must be greater than zero').nullable(),
+  fee,
+  prefRate: fraction,
+  prefMethod: z.enum(['SIMPLE', 'COMPOUND_ANNUAL']),
+  carryRate: fraction,
+  catchUpRate: fraction,
+}).superRefine((deal, ctx) => {
+  if (deal.minCommitment.gt(deal.targetAmount)) {
+    ctx.addIssue({ code: 'custom', path: ['minCommitment'], message: 'Minimum commitment cannot exceed the target' });
+  }
+  if (!deal.catchUpRate.isZero() && deal.catchUpRate.lte(deal.carryRate)) {
+    ctx.addIssue({ code: 'custom', path: ['catchUpRate'], message: 'Catch-up must be 0% or higher than the carry rate' });
+  }
+});
+export type DealInput = z.output<typeof dealInput>;
+
+export const investorInput = z.object({
+  type: z.enum(['INDIVIDUAL', 'CORPORATION', 'TRUST']),
+  legalName: text('Legal name'),
+  email: z.string().trim().toLowerCase().pipe(z.email('Enter a valid email')),
+  province: z.enum(['AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT'], 'Choose a province or territory'),
+});
+export type InvestorInput = z.output<typeof investorInput>;
+
+export const certificationInput = z.object({
+  investorId: z.uuid(),
+  category: z.string(),
+  riskAckSigned: z.boolean(),
+  signedName: text('Signature'),
+});
+export type CertificationInput = z.output<typeof certificationInput>;
+
+export const pledgeInput = z.object({ dealId: z.uuid(), investorId: z.uuid(), amount: positiveMoney });
+export const allocationInput = z.object({ id: z.uuid(), amount: nonNegativeMoney });
+export const signInput = z.object({ id: z.uuid(), signedName: text('Signature') });
+export const cancelInput = z.object({ id: z.uuid(), reason: text('Reason', 500) });
+export const paymentInput = z.object({
+  commitmentId: z.uuid(),
+  amount: positiveMoney,
+  receivedOn: isoDate,
+  /** Generated once per form, so a retry or double click cannot book the wire twice. */
+  requestId: z.uuid(),
+});
+export type PaymentInput = z.output<typeof paymentInput>;

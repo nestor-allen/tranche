@@ -1,0 +1,23 @@
+{
+  "name": "@tranche/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/router.ts"
+  },
+  "scripts": {
+    "dev": "node --watch src/server.ts",
+    "start": "node src/server.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@tranche/db": "*",
+    "@tranche/engine": "*",
+    "@trpc/server": "^11.37.2",
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.12.10",
+    "zod": "^4.6.7"
+  }
+}

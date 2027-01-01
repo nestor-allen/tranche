@@ -1,0 +1,132 @@
+import { randomUUID } from 'node:crypto';
+import { investors } from '@tranche/db';
+import { type Money, money, rate } from '@tranche/engine';
+import { like, sql } from 'drizzle-orm';
+import { type Ctx, businessDate, inTransaction } from '../context.ts';
+import { conflict } from '../errors.ts';
+import type { DealInput, InvestorInput } from '../inputs.ts';
+import { allocatePledges, pledge, recordPayment, signCommitment } from './commitments.ts';
+import { closeDeal, createDeal, openDeal } from './deals.ts';
+import { certifyInvestor, createInvestor, setKycStatus } from './investors.ts';
+
+const DEMO_DOMAIN = 'demo.example'; // reserved TLD: can never be a real address
+const DAY_MS = 86_400_000;
+
+export async function isDemoLoaded(ctx: Ctx): Promise<boolean> {
+  const rows = await ctx.db.select({ id: investors.id }).from(investors).where(like(investors.email, `%@${DEMO_DOMAIN}`)).limit(1);
+  return rows.length > 0;
+}
+
+/**
+ * Fills the app with deals at every stage. Goes through the real services, so
+ * demo data obeys the same rules, audit log and ledger as anything else.
+ */
+export function loadDemo(ctx: Ctx): Promise<{ deals: number; investors: number }> {
+  return inTransaction(ctx, async (tx) => {
+    await tx.db.execute(sql`select pg_advisory_xact_lock(hashtext('tranche-demo'))`); // two clicks, one load
+    if (await isDemoLoaded(tx)) throw conflict('The demo syndicate is already loaded');
+
+    const start = tx.now().getTime();
+    const daysAgo = (days: number): Ctx => ({ ...tx, now: () => new Date(start - days * DAY_MS) });
+
+    let investorCount = 0;
+    const addInvestor = async (at: Ctx, type: InvestorInput['type'], legalName: string, province: InvestorInput['province'], slug: string) => {
+      investorCount++;
+      return (await createInvestor(at, { type, legalName, province, email: `${slug}@${DEMO_DOMAIN}` })).id;
+    };
+    const certify = (at: Ctx, investorId: string, category: string, signedName: string) =>
+      certifyInvestor(at, { investorId, category, signedName, riskAckSigned: ['j', 'k', 'l'].includes(category) });
+    const approveKyc = async (at: Ctx, id: string) => {
+      await setKycStatus(at, id, 'PENDING');
+      await setKycStatus(at, id, 'APPROVED');
+    };
+
+    const old = daysAgo(430);
+    const amelie = await addInvestor(old, 'INDIVIDUAL', 'Amélie Tremblay', 'QC', 'amelie');
+    const raj = await addInvestor(old, 'INDIVIDUAL', 'Raj Patel', 'ON', 'raj');
+    const cedar = await addInvestor(old, 'CORPORATION', 'Cedar & Stone Holdings Inc.', 'BC', 'cedar');
+    const grace = await addInvestor(old, 'INDIVIDUAL', 'Grace Oyelaran', 'AB', 'grace');
+    for (const [id, category, name] of [
+      [amelie, 'j', 'Amélie Tremblay'], [raj, 'k', 'Raj Patel'], [cedar, 'm', 'Helen Cho, Director'], [grace, 'l', 'Grace Oyelaran'],
+    ] as const) {
+      await approveKyc(old, id);
+      await certify(old, id, category, name);
+    }
+
+    const recent = daysAgo(30);
+    const trust = await addInvestor(recent, 'TRUST', 'MacLeod Family Trust', 'NS', 'macleod');
+    const noor = await addInvestor(recent, 'INDIVIDUAL', 'Noor Haddad', 'ON', 'noor');
+    const sam = await addInvestor(recent, 'INDIVIDUAL', 'Sam Whitford', 'MB', 'sam');
+    await addInvestor(recent, 'INDIVIDUAL', 'Lena Kowalczyk', 'SK', 'lena'); // has not started onboarding
+    await approveKyc(recent, trust);
+    await certify(recent, trust, 'w', 'Ian MacLeod, Trustee');
+    await approveKyc(recent, noor);
+    await certify(recent, noor, 'j.1', 'Noor Haddad');
+    await certify(recent, sam, 'k', 'Sam Whitford');
+    await setKycStatus(recent, sam, 'PENDING'); // waiting on an admin
+    // Grace is left to lapse, so the demo has an expired certification.
+    await certify(recent, amelie, 'j', 'Amélie Tremblay');
+    await certify(recent, raj, 'k', 'Raj Patel');
+    await certify(recent, cedar, 'm', 'Helen Cho, Director');
+
+    const terms = {
+      ownershipPct: null, prefRate: rate('0.08'), prefMethod: 'SIMPLE', carryRate: rate('0.2'), catchUpRate: rate('0'),
+    } satisfies Partial<DealInput>;
+    const percentFee = (r: string, years: number): DealInput['fee'] => ({ type: 'PERCENT', rate: rate(r), years });
+    const pledgeAll = async (at: Ctx, dealId: string, pledges: readonly (readonly [string, string])[]) => {
+      const ids: string[] = [];
+      for (const [investorId, amount] of pledges) ids.push((await pledge(at, { dealId, investorId, amount: money(amount) })).id);
+      return ids;
+    };
+    const sign = (at: Ctx, id: string, name: string) => signCommitment(at, id, name);
+    const pay = (at: Ctx, commitmentId: string, amount: Money) =>
+      recordPayment(at, { commitmentId, amount, receivedOn: businessDate(at.now()), requestId: randomUUID() });
+
+    // 1. Closed more than a year ago, so it has preferred return to model in an exit.
+    const northlight = await createDeal(daysAgo(428), {
+      ...terms, name: 'Northlight Robotics SPV LP', companyName: 'Northlight Robotics Inc.',
+      targetAmount: money('400000'), minCommitment: money('25000'), ownershipPct: rate('0.05'), fee: percentFee('0.02', 2),
+    });
+    await openDeal(daysAgo(427), northlight.id);
+    const closed = await pledgeAll(daysAgo(425), northlight.id, [[amelie, '100000'], [raj, '75000'], [cedar, '175000'], [grace, '50000']]);
+    await allocatePledges(daysAgo(422), northlight.id);
+    for (const [i, name] of ['Amélie Tremblay', 'Raj Patel', 'Helen Cho, Director', 'Grace Oyelaran'].entries()) {
+      const signed = await sign(daysAgo(420), closed[i]!, name);
+      await pay(daysAgo(418 - i * 3), signed.id, money(signed.amountDue!));
+    }
+    await closeDeal(daysAgo(405), northlight.id);
+
+    // 2. Mid-raise: one commitment at each stage.
+    const harbourline = await createDeal(daysAgo(24), {
+      ...terms, name: 'Harbourline Health SPV LP', companyName: 'Harbourline Health Ltd.',
+      targetAmount: money('300000'), minCommitment: money('10000'), ownershipPct: rate('0.0375'), fee: { type: 'FLAT', amount: money('750') },
+      catchUpRate: rate('1'),
+    });
+    await openDeal(daysAgo(23), harbourline.id);
+    const [paid, partial, unpaid] = await pledgeAll(daysAgo(21), harbourline.id, [
+      [amelie, '60000'], [cedar, '100000'], [trust, '50000'], [grace, '25000'], [sam, '15000'],
+    ]);
+    await allocatePledges(daysAgo(18), harbourline.id);
+    const paidInFull = await sign(daysAgo(16), paid!, 'Amélie Tremblay');
+    await pay(daysAgo(12), paidInFull.id, money(paidInFull.amountDue!));
+    await sign(daysAgo(15), partial!, 'Helen Cho, Director');
+    await pay(daysAgo(10), partial!, money('60000'));
+    await sign(daysAgo(14), unpaid!, 'Ian MacLeod, Trustee');
+
+    // 3. Oversubscribed and waiting for the admin to allocate.
+    const mapleGrid = await createDeal(daysAgo(9), {
+      ...terms, name: 'Maple Grid Energy SPV LP', companyName: 'Maple Grid Energy Corp.',
+      targetAmount: money('250000'), minCommitment: money('5000'), ownershipPct: rate('0.025'), fee: percentFee('0.0175', 1),
+    });
+    await openDeal(daysAgo(8), mapleGrid.id);
+    await pledgeAll(daysAgo(5), mapleGrid.id, [[raj, '85000'], [noor, '120000'], [trust, '65000'], [cedar, '55000']]);
+
+    // 4. Not yet open.
+    await createDeal(daysAgo(2), {
+      ...terms, name: 'Prairie Protein SPV LP', companyName: 'Prairie Protein Co-operative',
+      targetAmount: money('500000'), minCommitment: money('10000'), fee: { type: 'NONE' },
+    });
+
+    return { deals: 4, investors: investorCount };
+  });
+}

@@ -22,6 +22,13 @@
       "when": 1798810691114,
       "tag": "0002_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798811144265,
+      "tag": "0003_commitment_audit",
+      "breakpoints": true
     }
   ]
 }

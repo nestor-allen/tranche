@@ -1,0 +1,27 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/public-sans';
+
+@theme {
+  --font-sans: 'Public Sans Variable', system-ui, sans-serif;
+  --color-canvas: #f3f6f6;
+  --color-surface: #ffffff;
+  --color-line: #d8e0e0;
+  --color-ink: #13211f;
+  --color-muted: #52625f;
+  --color-brand: #0b5345;
+  --color-brand-deep: #073a30;
+  --color-brand-mid: #3f8f7b;
+  --color-brand-soft: #a8d0c4;
+  --color-brand-wash: #e6f1ee;
+  --color-warn: #8a4b08;
+  --color-warn-wash: #fdf1dd;
+  --color-danger: #a32020;
+  --color-danger-wash: #fbe9e8;
+}
+
+@layer base {
+  body { @apply bg-canvas font-sans text-ink antialiased; }
+  button:not(:disabled), select, summary { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-brand-mid); outline-offset: 2px; }
+  dialog::backdrop { background: rgb(7 30 26 / 0.45); }
+}

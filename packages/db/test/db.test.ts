@@ -4,33 +4,20 @@ import {
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  type Db, accreditationCertifications, bankImports, bankTransactions, commitmentEvents, commitments, createDb, deals,
-  distributionAllocations, distributions, investors, journalEntries, ledgerEntries, runMigrations,
+  type Db, accreditationCertifications, bankImports, bankTransactions, commitmentEvents, commitments, deals,
+  distributionAllocations, distributions, investors, journalEntries, ledgerEntries,
 } from '../src/index.ts';
+import { createTestDb } from '../src/testing.ts';
 
-const baseUrl = process.env['DATABASE_URL'] ?? 'postgres://tranche:tranche@localhost:5433/tranche';
-const testDbName = `tranche_test_${process.pid}_${Date.now()}`;
 const m = (v: string): Money => money(v);
 
 let db: Db;
-let closeAll: () => Promise<void>;
+let close: (() => Promise<void>) | undefined;
 
-// A throwaway database per run: append-only tables cannot be cleaned between runs.
 beforeAll(async () => {
-  const admin = createDb(baseUrl);
-  await admin.db.execute(sql.raw(`CREATE DATABASE ${testDbName}`));
-  const url = new URL(baseUrl);
-  url.pathname = `/${testDbName}`;
-  const test = createDb(url.href);
-  db = test.db;
-  closeAll = async () => {
-    await test.pool.end();
-    await admin.db.execute(sql.raw(`DROP DATABASE ${testDbName}`));
-    await admin.pool.end();
-  };
-  await runMigrations(db);
+  ({ db, close } = await createTestDb());
 }, 30_000);
-afterAll(() => closeAll?.());
+afterAll(() => close?.());
 
 /** Drizzle wraps driver errors; the Postgres message is on `cause`. */
 async function rejection(query: PromiseLike<unknown>): Promise<string> {
@@ -60,12 +47,24 @@ async function newSigned(dealId: string, allocated: Money, fee: Money) {
     investorId: investor!.id, category: 'j', riskAckSigned: true, signedName: investor!.legalName,
     certifiedAt: now, expiresAt: new Date(now.getTime() + 365 * 86_400_000),
   }).returning();
-  const [commitment] = await db.insert(commitments).values({
+  const commitment = await insertCommitment({
     dealId, investorId: investor!.id, certificationId: cert!.id, status: 'SIGNED', signedAt: now,
     pledgedAmount: allocated, allocatedAmount: allocated, feeAmount: fee, paymentReference: `TR-${id}`,
-  }).returning();
-  return { commitment: commitment!, investor: investor! };
+  });
+  return { commitment, investor: investor! };
 }
+const insertCommitment = (values: typeof commitments.$inferInsert) =>
+  db.transaction(async (tx) => {
+    const [commitment] = await tx.insert(commitments).values(values).returning();
+    await tx.insert(commitmentEvents).values({ commitmentId: commitment!.id, toStatus: commitment!.status });
+    return commitment!;
+  });
+/** Updates a SIGNED commitment's status along with its audit event. */
+const moveTo = (id: string, toStatus: 'FUNDED' | 'CANCELLED', fundedAt: string | null = null) =>
+  db.transaction(async (tx) => {
+    await tx.update(commitments).set({ status: toStatus, fundedAt }).where(eq(commitments.id, id));
+    await tx.insert(commitmentEvents).values({ commitmentId: id, fromStatus: 'SIGNED', toStatus });
+  });
 const post = (dealId: string | null, entry: JournalEntry) =>
   db.transaction(async (tx) => {
     const [header] = await tx.insert(journalEntries).values({ dealId, effectiveOn: entry.effectiveOn, memo: entry.memo }).returning();
@@ -111,8 +110,16 @@ describe('deal and commitment constraints', () => {
 
     const again = { dealId: deal.id, investorId: investor.id, pledgedAmount: m('1000') };
     expect(await rejection(db.insert(commitments).values({ ...again, paymentReference: `TR-${++n}` }))).toMatch(/one_live_commitment/);
-    await set({ status: 'CANCELLED' });
-    await db.insert(commitments).values({ ...again, paymentReference: `TR-${++n}` });
+    await moveTo(commitment.id, 'CANCELLED');
+    await insertCommitment({ ...again, paymentReference: `TR-${++n}` });
+  });
+  it('rejects a status change that has no audit event', async () => {
+    const deal = await newDeal();
+    const { commitment, investor } = await newSigned(deal.id, m('1000'), ZERO);
+    const cancel = db.update(commitments).set({ status: 'CANCELLED' }).where(eq(commitments.id, commitment.id));
+    expect(await rejection(cancel)).toMatch(/without an audit event/);
+    const pledge = { dealId: (await newDeal()).id, investorId: investor.id, pledgedAmount: m('1000'), paymentReference: `TR-${++n}` };
+    expect(await rejection(db.insert(commitments).values(pledge))).toMatch(/without an audit event/);
   });
 });
 
@@ -209,7 +216,7 @@ it('full lifecycle: fees, bank import, ledger and exit tie out to $0.00 in SQL',
       commitmentId: c.id, allocated: c.allocatedAmount!, fee: c.feeAmount!, receivedBefore: ZERO,
       payment: bankRows[i]!.amount, effectiveOn: report.commitments[i]!.fundedOn!,
     })) await post(deal.id, entry);
-    await db.update(commitments).set({ status: 'FUNDED', fundedAt: report.commitments[i]!.fundedOn }).where(eq(commitments.id, c.id));
+    await moveTo(c.id, 'FUNDED', report.commitments[i]!.fundedOn);
   }
 
   const { rows: [tie] } = await db.execute<Record<string, string>>(sql`
