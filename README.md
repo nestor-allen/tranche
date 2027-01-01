@@ -1,5 +1,7 @@
 # Tranche
 
+![CI](https://github.com/nestor-allen/tranche/actions/workflows/ci.yml/badge.svg)
+
 Angel syndicate and fund administration for Canadian private deals, from investor onboarding to tax summaries. Every financial calculation reconciles to the cent, and PostgreSQL enforces that independently of the application code.
 
 - **Onboarding:** NI 45-106 accredited investor self-certification, Form 45-106F9 risk acknowledgement, mock KYC
