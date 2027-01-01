@@ -1,39 +1,131 @@
-# tranche
+# Tranche
 
-Canadian angel syndicate and fund administration platform (portfolio project, not legal or tax advice).
+Angel syndicate and fund administration for Canadian private deals, from investor onboarding to tax summaries. Every financial calculation reconciles to the cent, and PostgreSQL enforces that independently of the application code.
 
-- `packages/engine`: pure TypeScript financial engine. Its only runtime dependency is `decimal.js`.
-- `packages/db`: Drizzle schema, migrations and Postgres triggers.
-- `apps/api`: Fastify + tRPC. Routers validate input; services own transactions and call the engine for all math.
-- `apps/web`: React + Vite + Tailwind. Syndicate admin at `/deals` and `/investors`, investor portal at `/invest`.
+- **Onboarding:** NI 45-106 accredited investor self-certification, Form 45-106F9 risk acknowledgement, mock KYC
+- **Syndication:** deal terms, pro-rata allocation, and a `PLEDGED → SIGNED → FUNDED` commitment lifecycle
+- **Treasury:** bank CSV import, deduplication, a review queue, and refunds
+- **Exits:** waterfall simulator, payouts, and mock T5013 summaries
 
-## Setup
+TypeScript throughout: React, Vite and Tailwind CSS; Fastify and tRPC; PostgreSQL 16 with Drizzle ORM.
 
-Requires Node 22.18+ and Docker.
+> **This is a portfolio project for local evaluation.** It has no login, and its tax documents are mock summaries. See [Scope and disclaimers](#scope-and-disclaimers).
+
+## Run it locally
+
+You need Node 22.18 or later, and Docker.
 
 ```sh
 npm install
-npm run db:up        # Postgres 16 on localhost:5433
+npm run db:up        # PostgreSQL 16 on localhost:5433
 npm run db:migrate
-npm run dev          # http://localhost:5173, then click "Load Demo Syndicate"
-npm test             # db tests create and drop their own database
+npm run dev          # app on http://localhost:5173, API on 3001
+```
+
+To use a different database, set `DATABASE_URL` in your shell. The default is in `.env.example`, which is not loaded automatically.
+
+## Demo walkthrough
+
+1. **Load the data.** Open <http://localhost:5173> and click **Load Demo Syndicate**. You get eight investors and four deals: one closed, one part-way through raising, one oversubscribed, and one draft.
+2. **Scale back an oversubscribed deal.** Open **Maple Grid Energy SPV LP**, which has $325,000 pledged against a $250,000 target, and click **Allocate 4 unsigned pledges**.
+3. **Reconcile a messy bank statement.** Open **Treasury** and click **Import Sample Bank CSV**. The [source file](apps/api/samples/dirty-bank-statement.csv) has mangled references, mixed date formats, a short payment, an overpayment, and unreadable rows. Work through the review queue and watch **Unexplained difference** stay at $0.00.
+4. **Model an exit.** Open **Northlight Robotics SPV LP** and click **Model an exit**. Move the sale price to see the waterfall change, then finalize it, record the payouts, and download the T5013 summaries.
+5. **See the investor's side.** Open **Portal** and choose an investor to act as.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  web["apps/web<br/>React UI"] -->|tRPC| api["apps/api<br/>Fastify services"]
+  web -->|exit simulator| engine["packages/engine<br/>pure financial math"]
+  api --> engine
+  api --> db["packages/db<br/>Drizzle schema"]
+  db --> engine
+  db --> pg[("PostgreSQL<br/>constraints and triggers")]
+```
+
+| Package | Responsibility |
+| --- | --- |
+| `packages/engine` | Allocation, fees, reconciliation, ledger postings, waterfall and tax math. No I/O; its only runtime dependency is `decimal.js`. |
+| `packages/db` | Schema, migrations, triggers, and the column types that convert `NUMERIC` to `Decimal`. |
+| `apps/api` | Input validation, transactions and locking. Services call the engine for financial math. |
+| `apps/web` | Syndicate admin and investor portal. |
+
+The exit simulator and the API call the same `calculateExit` function, so the payouts on screen are the payouts that get booked.
+
+## Financial guarantees
+
+### Money is never a float
+
+- In TypeScript, amounts are a branded `Money` type built on `decimal.js`. Passing a JavaScript `number` throws at runtime.
+- In PostgreSQL, amounts use `money_cad`, a `NUMERIC(19,4)` domain that rejects fractions of a cent.
+- Over the API, amounts travel as strings, because JSON numbers are floats.
+
+### Splits always add up
+
+Pro-rata splits use the largest-remainder method. Each share is rounded down to the cent, then the leftover cents go to the largest remainders, with ties broken by ID. Splitting $100.00 three ways gives $33.34, $33.33 and $33.33.
+
+### The waterfall pays in strict order
+
+1. **Return of capital** to investors, in proportion to what they invested
+2. **Preferred return** to investors, accrued from each one's own funding date (Actual/365)
+3. **GP catch-up**, if the deal has one
+4. **Residual split** between investors and GP carried interest
+
+For example, take $75,000 invested for 365 days at an 8% simple preferred return, 20% carry and no catch-up. If the exit nets $195,000:
+
+| Tier | Investors | GP |
+| --- | ---: | ---: |
+| Return of capital | $75,000.00 | |
+| Preferred return | $6,000.00 | |
+| Residual split | $91,200.00 | $22,800.00 |
+| **Total** | **$172,200.00** | **$22,800.00** |
+
+### The database enforces the rules too
+
+These hold even if application code has a bug:
+
+| Rule | Enforced by |
+| --- | --- |
+| Every journal entry balances to zero | Deferred constraint trigger, checked at commit |
+| Posted journal entries cannot gain lines | Insert trigger |
+| Ledger, commitment events, certifications and bank matches are append-only | Triggers on `UPDATE`, `DELETE` and `TRUNCATE` |
+| A commitment's status cannot change without an audit event | Deferred constraint trigger |
+| Matches cannot add up to more than the wire | Row-locking trigger |
+| A finalized distribution pays out exactly its net proceeds, then freezes | Triggers |
+| Imported bank facts cannot be edited or deleted | Trigger |
+
+### A wire is counted once
+
+- **Files** are identified by SHA-256 hash.
+- **Rows** are fingerprinted, so overlapping statements are safe. Identical rows within one file still count as separate payments.
+- **Payments recorded by hand** are linked to their statement row when the amount and reference match and the dates are within five days.
+
+Only an exact payment reference is booked automatically. Anything inferred from a name or an amount waits for a person. Advisory and row locks keep simultaneous imports, payments and allocations from interfering with each other.
+
+## Testing
+
+```sh
+npm test               # all 206 tests; needs the database running
+npm run test:engine    # engine only, no database
 npm run typecheck
 ```
 
-`npm run test:engine` needs no database.
+| Suite | Tests | Covers |
+| --- | ---: | --- |
+| Engine | 118 | Unit tests, plus 7 [fast-check](https://fast-check.dev) properties for allocation, reconciliation, waterfall and exit accounting |
+| Database | 20 | Constraints and triggers against real PostgreSQL |
+| API | 68 | Services, HTTP responses, deduplication, refunds, exits and concurrency |
 
-There is no login yet: anyone who can reach the app can act as the admin or any investor. The API listens on localhost only.
+Database and API tests create a throwaway database for each test file and drop it afterwards.
 
-## Trying the treasury and exit features
+**Checking the tests themselves.** During development, 18 bugs were planted by hand in copies of the code, such as removing a lock or skipping the leftover cents. The tests missed three at first: an allocation tie-break and two concurrency locks. Each gap now has a test, and all 18 are caught. This was a manual exercise, so it is not part of `npm test`.
 
-1. Load the demo, open **Treasury**, and click **Import Sample Bank CSV**. The source file is `apps/api/samples/dirty-bank-statement.csv`; its dates and references are adjusted to match your demo.
-2. Work through the review queue. The difference between the books and the bank should stay at $0.00.
-3. Open **Northlight Robotics SPV LP** and choose **Model an exit**.
+## Scope and disclaimers
 
-T5013 files are mock summaries, not CRA forms. They cover one share sale per partnership and use box numbers from the CRA T4068 guide (2025).
+- **No authentication.** Anyone who can open the app can act as the administrator or any investor. Both servers listen on localhost only. Add login and access control before hosting it.
+- **T5013 files are mock summaries, not CRA forms. Do not file them.** They cover a single share sale per partnership and use box numbers from the CRA's 2025 T4068 guide. Box 151 shows the full capital gain, which is this project's reading and has not been confirmed by a tax professional.
+- **Compliance steps are simulated.** KYC is a status change, signatures are typed names, and the NI 45-106 and Form 45-106F9 text is summarized. No SINs or identity documents are collected.
+- **Not included:** currencies other than CAD, GST/HST on fees, and more than one exit per deal.
 
-## Money rules
-
-- Amounts are `Money` (whole cents, `decimal.js`) in TypeScript and `money_cad` (`NUMERIC(19,4)`, whole cents enforced) in Postgres. JavaScript numbers are rejected at runtime.
-- Splits use the largest-remainder method, so parts always sum to the total.
-- The ledger is double-entry and append-only. Postgres rejects unbalanced entries at commit.
+Nothing here is legal, tax or investment advice.
