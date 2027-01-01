@@ -1,0 +1,27 @@
+{
+  "name": "tranche",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "npm run test --workspaces --if-present",
+    "test:engine": "npm test -w @tranche/engine",
+    "test:db": "npm test -w @tranche/db",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:generate": "npm run generate -w @tranche/db",
+    "db:migrate": "npm run migrate -w @tranche/db"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
