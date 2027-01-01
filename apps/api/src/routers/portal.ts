@@ -1,8 +1,9 @@
-import { ownCertificationInput, ownPledgeInput, signInput } from '../inputs.ts';
+import { detailsInput, ownCertificationInput, ownPledgeInput, signInput } from '../inputs.ts';
 import * as commitments from '../services/commitments.ts';
 import { listOpenDeals } from '../services/deals.ts';
 import { listPayouts } from '../services/exits.ts';
 import * as investors from '../services/investors.ts';
+import { getDetails, saveDetails } from '../services/compliance.ts';
 import { listInvestorReports } from '../services/reporting.ts';
 import { investorProcedure, router } from '../trpc.ts';
 
@@ -14,6 +15,8 @@ export const portalRouter = router({
   /** Published reports only, newest first. */
   reports: investorProcedure.query(({ ctx }) => listInvestorReports(ctx, ctx.investorId)),
   openDeals: investorProcedure.query(({ ctx }) => listOpenDeals(ctx)),
+  details: investorProcedure.query(({ ctx }) => getDetails(ctx, ctx.investorId)),
+  saveDetails: investorProcedure.input(detailsInput).mutation(({ ctx, input }) => saveDetails(ctx, ctx.investorId, input)),
   submitKyc: investorProcedure.mutation(({ ctx }) => investors.submitKyc(ctx, ctx.investorId)),
   certify: investorProcedure.input(ownCertificationInput)
     .mutation(({ ctx, input }) => investors.certifyInvestor(ctx, { ...input, investorId: ctx.investorId })),

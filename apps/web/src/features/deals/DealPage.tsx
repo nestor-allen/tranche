@@ -61,6 +61,7 @@ function DealHeader({ deal }: { deal: Deal }) {
           )}
           {deal.status === 'CLOSED' && !deal.deployedOn && <Button variant="primary" onClick={() => setDeploying(true)}>Invest capital</Button>}
           {deal.status === 'CLOSED' && <Link to={`/deals/${deal.id}/exit`} className={buttonClass(deal.deployedOn ? 'primary' : 'secondary')}>Model an exit</Link>}
+          {(deal.status === 'CLOSED' || deal.status === 'EXITED') && <Link to={`/compliance/${deal.id}`} className={buttonClass()}>Exempt distribution report</Link>}
           {deal.deployedOn && <Link to={`/portfolio/${deal.id}`} className={buttonClass()}>Company reporting</Link>}
           {deal.status === 'EXITED' && <Link to={`/deals/${deal.id}/exit`} className={buttonClass('primary')}>Exit and tax slips</Link>}
         </>}

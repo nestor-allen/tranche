@@ -4,7 +4,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RequestCtx } from './context.ts';
 import { notFound } from './errors.ts';
-import { periodInput } from './inputs.ts';
+import { id, periodInput } from './inputs.ts';
+import { getFiling } from './services/compliance.ts';
+import { renderSchedule1Csv } from './schedule1.ts';
 import { getExitByDistribution } from './services/exits.ts';
 import { getPublishedStatement } from './services/reporting.ts';
 import { renderStatementPdf } from './statementPdf.ts';
@@ -59,6 +61,12 @@ export function registerDownloads(app: FastifyInstance, requestContext: (req: Fa
       if (!partner || (user.role !== 'ADMIN' && partner.investorId !== user.investorId)) throw notFound('Partner');
       return reply.type('application/pdf').header('content-disposition', `attachment; filename="t5013-${exit.taxYear}-${slug(partner.name)}.pdf"`)
         .send(await renderT5013Pdf(exit, partner));
+    });
+
+    files.get('/files/compliance/:id/schedule-1.csv', async (request, reply) => {
+      const ctx = await asAdmin(request, reply);
+      const { report } = await getFiling(ctx, id.parse(request.params).id);
+      return reply.type('text/csv; charset=utf-8').header('content-disposition', `attachment; filename="schedule-1-${slug(report.issuer)}.csv"`).send(renderSchedule1Csv(report));
     });
 
     files.get('/files/reports/:periodEnd/:investorId', async (request, reply) => {

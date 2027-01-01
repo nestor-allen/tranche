@@ -6,6 +6,7 @@ import { Badge, Button, Card, ErrorNote, Facts, Modal, PageHeader, Pending, Stat
 import { cad, cleanMoney, day, outstanding } from '../../lib/format.ts';
 import { type Commitment, type Investor, type OpenDealTerms, trpc } from '../../lib/trpc.ts';
 import { termFacts } from '../deals/terms.ts';
+import { DetailsForm } from '../investors/DetailsForm.tsx';
 import { Reports } from './Reports.tsx';
 import { CertificationForm } from './CertificationForm.tsx';
 
@@ -53,6 +54,9 @@ function Step({ title, badge, children }: { title: string; badge: ReactNode; chi
 
 function Onboarding({ investor }: { investor: Investor }) {
   const submitKyc = useMutation(trpc.portal.submitKyc.mutationOptions());
+  const details = useQuery(trpc.portal.details.queryOptions());
+  const saveDetails = useMutation(trpc.portal.saveDetails.mutationOptions({ onSuccess: () => setEditing(false) }));
+  const [editing, setEditing] = useState(false);
   const [renewing, setRenewing] = useState(false);
   const { kycStatus, certification } = investor;
   const certified = certification && !certification.expired;
@@ -80,6 +84,14 @@ function Onboarding({ investor }: { investor: Investor }) {
           {certified && !renewing && <Button variant="quiet" className="mt-2" onClick={() => setRenewing(true)}>Certify again</Button>}
           {(!certified || renewing) && <div className="mt-4"><CertificationForm investor={investor} onDone={() => setRenewing(false)} /></div>}
         </Step>
+        {details.data !== undefined && (
+          <Step title="Contact details" badge={details.data ? <Badge tone="progress">On file</Badge> : <Badge tone="warn">Needed</Badge>}>
+            <p className="text-muted">{details.data ? `${details.data.street}, ${details.data.municipality} ${details.data.postalCode}. ${details.data.phone}` : 'Securities regulators require these for every purchase. You can sign without them, but the syndicate cannot file its report.'}</p>
+            {editing
+              ? <div className="mt-4"><DetailsForm type={investor.type} initial={details.data} error={saveDetails.error} busy={saveDetails.isPending} onSave={(input) => saveDetails.mutate(input)} /></div>
+              : <Button variant={details.data ? 'quiet' : 'primary'} small className="mt-2" onClick={() => setEditing(true)}>{details.data ? 'Change' : 'Add details'}</Button>}
+          </Step>
+        )}
       </ol>
     </Card>
   );

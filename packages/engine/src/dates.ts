@@ -40,3 +40,5 @@ export function quarterLabel(date: IsoDate): string {
   const [year, quarter] = quarterOf(date);
   return `Q${quarter} ${year}`;
 }
+
+export const addDays = (date: IsoDate, days: number): IsoDate => new Date(toUtc(date) + days * MS_PER_DAY).toISOString().slice(0, 10);

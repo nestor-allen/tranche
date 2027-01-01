@@ -66,11 +66,13 @@ export const emailInput = z.string().trim().toLowerCase().pipe(z.email('Enter a 
 // Demo accounts skip the password, so nobody may sign up under their domain.
 const ownEmail = emailInput.refine((email) => !email.endsWith('@demo.example'), 'This address is reserved for the demo');
 
+const province = z.enum(['AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT'], 'Choose a province or territory');
+
 export const investorInput = z.object({
   type: z.enum(['INDIVIDUAL', 'CORPORATION', 'TRUST']),
   legalName: text('Legal name'),
   email: ownEmail,
-  province: z.enum(['AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT'], 'Choose a province or territory'),
+  province,
 });
 export type InvestorInput = z.output<typeof investorInput>;
 
@@ -149,3 +151,25 @@ export const companyUpdateInput = z.object({
   highlights: text('Highlights', 2000),
 });
 export type CompanyUpdateInput = z.output<typeof companyUpdateInput>;
+
+const optionalText = (label: string) => z.string().trim().max(200, `${label} is too long`).transform((v) => v || null);
+/** Schedule 1 details. The service requires the name parts for individuals and drops them for everyone else. */
+export const detailsInput = z.object({
+  familyName: optionalText('Family name'),
+  givenName: optionalText('First given name'),
+  otherNames: optionalText('Other given names'),
+  street: text('Street address'),
+  municipality: text('City or town'),
+  postalCode: z.string().trim().toUpperCase().regex(/^[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z][ -]?\d[ABCEGHJ-NPRSTV-Z]\d$/, 'Enter a postal code like T5J 0N3')
+    .transform((v) => `${v.slice(0, 3)} ${v.slice(-3)}`),
+  phone: z.string().transform((v) => v.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '')).pipe(z.string().length(10, 'Enter a ten-digit phone number'))
+    .transform((v) => `${v.slice(0, 3)}-${v.slice(3, 6)}-${v.slice(6)}`),
+  isRegistrant: z.boolean(),
+  isInsider: z.boolean(),
+});
+export type DetailsInput = z.output<typeof detailsInput>;
+
+export const issuerInput = z.object({ dealId: z.uuid(), headOffice: province, unitPrice: positiveMoney });
+export type IssuerInput = z.output<typeof issuerInput>;
+export const filingInput = z.object({ dealId: z.uuid(), filedOn: isoDate, reference: text('SEDAR+ submission number', 100) });
+export type FilingInput = z.output<typeof filingInput>;

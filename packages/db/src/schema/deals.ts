@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, check, date, index, pgEnum, pgTable, smallint, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, char, check, date, index, pgEnum, pgTable, smallint, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, moneyCad, rateColumn, timestamptz } from '../columns.ts';
 import { accreditationCertifications, investors } from './investors.ts';
 
@@ -26,12 +26,16 @@ export const deals = pgTable('deals', {
   carryRate: rateColumn('carry_rate').notNull().default(sql`0.20`),
   catchUpRate: rateColumn('catch_up_rate').notNull().default(sql`0`),
   closingDate: date('closing_date'),
+  /** The partnership's home province and price per unit, for the report of exempt distribution. */
+  headOffice: char('head_office', { length: 2 }),
+  unitPrice: moneyCad('unit_price'),
   createdAt: createdAt(),
 }, (t) => [
   check('deals_amounts_positive', sql`${t.targetAmount} > 0 AND ${t.minCommitment} > 0`),
   check('deals_ownership_range', sql`${t.ownershipPct} > 0 AND ${t.ownershipPct} <= 1`),
   check('deals_fee_flat', sql`(${t.feeType} = 'FLAT') = (${t.feeFlat} IS NOT NULL) AND ${t.feeFlat} >= 0`),
   check('deals_fee_rate', sql`(${t.feeType} = 'PERCENT') = (${t.feeRate} IS NOT NULL) AND ${t.feeRate} >= 0`),
+  check('deals_unit_price', sql`${t.unitPrice} > 0`),
   check('deals_fee_years', sql`${t.feeYears} >= 1`),
   check('deals_pref_rate', sql`${t.prefRate} >= 0`),
   check('deals_carry_rate', sql`${t.carryRate} BETWEEN 0 AND 1`),

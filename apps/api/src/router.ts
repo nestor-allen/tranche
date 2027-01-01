@@ -1,5 +1,6 @@
 import { authRouter } from './routers/auth.ts';
 import { commitmentsRouter } from './routers/commitments.ts';
+import { complianceRouter } from './routers/compliance.ts';
 import { dealsRouter } from './routers/deals.ts';
 import { investorsRouter } from './routers/investors.ts';
 import { exitsRouter } from './routers/exits.ts';
@@ -13,6 +14,7 @@ export const appRouter = router({
   auth: authRouter,
   portal: portalRouter,
   reporting: reportingRouter,
+  compliance: complianceRouter,
   deals: dealsRouter,
   investors: investorsRouter,
   commitments: commitmentsRouter,

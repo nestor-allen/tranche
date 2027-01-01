@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   type Db, accreditationCertifications, bankImports, bankTransactions, commitmentEvents, commitments, deals,
   distributionAllocations, distributions, investors, journalEntries, ledgerEntries,
-  companyUpdates, reconciliationMatches, reportPeriods, users, valuations,
+  companyUpdates, distributionFilings, reconciliationMatches, reportPeriods, users, valuations,
 } from '../src/index.ts';
 import { createTestDb } from '../src/testing.ts';
 
@@ -340,4 +340,12 @@ describe('reporting', () => {
     for (const end of ['2026-03-31', '2026-06-30', '2026-09-30', '2026-12-31']) await add(end);
     for (const other of ['2026-03-30', '2026-04-30', '2026-07-01']) expect(await rejection(add(other))).toMatch(/quarter_end/);
   });
+});
+
+it('keeps filed reports exactly as recorded', async () => {
+  const { id: dealId } = await newDeal();
+  const report = { issuer: 'x', headOffice: 'AB', distributedOn: '2026-01-01', unitPrice: '1.00', jurisdictions: [], lines: [], totalPurchasers: 0, totalAmount: '0.00', totalUnits: '0', purchasers: [] };
+  await db.insert(distributionFilings).values({ dealId, filedOn: '2026-01-05', reference: 'S-1', report });
+  expect(await rejection(db.update(distributionFilings).set({ filedOn: '2026-01-02' }))).toMatch(/append-only/);
+  expect(await rejection(db.delete(distributionFilings))).toMatch(/append-only/);
 });

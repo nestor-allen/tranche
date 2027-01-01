@@ -74,6 +74,7 @@ const STATUS: Record<string, [Tone, string]> = {
   PLEDGED: ['neutral', 'Pledged'], SIGNED: ['progress', 'Signed'], FUNDED: ['done', 'Funded'],
   MATCHED: ['progress', 'Booked'], NEEDS_REVIEW: ['warn', 'Needs review'], UNMATCHED: ['warn', 'Unidentified'],
   IGNORED: ['warn', 'Not booked'], DUPLICATE: ['neutral', 'Already recorded'],
+  DUE: ['warn', 'Due'], OVERDUE: ['danger', 'Overdue'], FILED: ['done', 'Filed'], FILED_LATE: ['warn', 'Filed late'],
   FINAL: ['progress', 'Ready to pay'], PAID: ['done', 'Paid'],
   NOT_STARTED: ['neutral', 'Not started'], PENDING: ['warn', 'Pending'], APPROVED: ['progress', 'Approved'], REJECTED: ['danger', 'Rejected'],
 };

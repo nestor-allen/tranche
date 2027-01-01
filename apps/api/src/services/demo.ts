@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { investors } from '@tranche/db';
-import { type Money, money, previousQuarterEnd, rate } from '@tranche/engine';
+import { type Money, addDays, money, previousQuarterEnd, rate } from '@tranche/engine';
 import { like, sql } from 'drizzle-orm';
 import { type Ctx, businessDate, inTransaction } from '../context.ts';
 import { conflict } from '../errors.ts';
 import type { DealInput, InvestorInput } from '../inputs.ts';
 import { allocatePledges, pledge, recordPayment, signCommitment } from './commitments.ts';
+import { recordFiling, saveDetails, saveIssuer } from './compliance.ts';
 import { closeDeal, createDeal, openDeal } from './deals.ts';
 import { deployCapital } from './exits.ts';
 import { addCompanyUpdate, addValuation, publishReport } from './reporting.ts';
@@ -71,6 +72,18 @@ export function loadDemo(ctx: Ctx): Promise<{ deals: number; investors: number }
     await certify(recent, raj, 'k', 'Raj Patel');
     await certify(recent, cedar, 'm', 'Helen Cho, Director');
 
+    // The MacLeod trust is left out, so the next closing has something to chase.
+    for (const [id, familyName, givenName, street, municipality, postalCode, phone] of [
+      [amelie, 'Tremblay', 'Amélie', '410 rue Sainte-Catherine O', 'Montréal', 'H3B 1A1', '514-555-0110'],
+      [raj, 'Patel', 'Raj', '88 Queens Quay W', 'Toronto', 'M5J 0B6', '416-555-0121'],
+      [cedar, null, null, '1055 Georgia St W', 'Vancouver', 'V6E 3P3', '604-555-0132'],
+      [grace, 'Oyelaran', 'Grace', '10180 101 St NW', 'Edmonton', 'T5J 3S4', '780-555-0143'],
+      [noor, 'Haddad', 'Noor', '55 Metcalfe St', 'Ottawa', 'K1P 6L5', '613-555-0154'],
+      [sam, 'Whitford', 'Sam', '201 Portage Ave', 'Winnipeg', 'R3B 3K6', '204-555-0165'],
+    ] as const) {
+      await saveDetails(recent, id, { familyName, givenName, otherNames: null, street, municipality, postalCode, phone, isRegistrant: false, isInsider: false });
+    }
+
     const terms = {
       ownershipPct: null, prefRate: rate('0.08'), prefMethod: 'SIMPLE', carryRate: rate('0.2'), catchUpRate: rate('0'),
     } satisfies Partial<DealInput>;
@@ -100,6 +113,10 @@ export function loadDemo(ctx: Ctx): Promise<{ deals: number; investors: number }
     }
     await closeDeal(daysAgo(405), northlight.id);
     await deployCapital(daysAgo(404), { dealId: northlight.id, on: businessDate(daysAgo(404).now()), requestId: randomUUID() });
+
+    const closedOn = businessDate(daysAgo(405).now());
+    await saveIssuer(tx, { dealId: northlight.id, headOffice: 'AB', unitPrice: money('1') });
+    await recordFiling(tx, { dealId: northlight.id, filedOn: addDays(closedOn, 6), reference: 'DEMO-0001' });
 
     // Four quarters of reporting: a priced round along the way, last quarter published, this one ready to review.
     const latest = previousQuarterEnd(businessDate(tx.now()));

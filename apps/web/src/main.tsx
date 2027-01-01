@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes } from 'react-router';
 import { Pending } from './components/ui.tsx';
 import { RegisterPage, SetPasswordPage, SignInPage } from './features/auth/AuthPages.tsx';
+import { CompliancePage } from './features/compliance/CompliancePage.tsx';
+import { FilingPage } from './features/compliance/FilingPage.tsx';
 import { DealFormPage } from './features/deals/DealFormPage.tsx';
 import { DealPage } from './features/deals/DealPage.tsx';
 import { ExitPage } from './features/exits/ExitPage.tsx';
@@ -28,7 +30,7 @@ function Layout({ nav, email }: { nav?: ReactNode; email?: string }) {
       <header className="bg-brand-deep text-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-4 py-3 sm:gap-6 sm:px-6">
           <Link to="/" className="text-lg font-bold tracking-tight">Tranche</Link>
-          {nav && <nav aria-label="Main" className="flex gap-1 max-sm:order-last max-sm:-mx-2 max-sm:w-full">{nav}</nav>}
+          {nav && <nav aria-label="Main" className="flex flex-wrap gap-1 max-sm:order-last max-sm:-mx-2 max-sm:w-full">{nav}</nav>}
           {email && (
             <div className="ml-auto flex min-w-0 items-center gap-3 text-sm">
               <span className="truncate text-brand-soft max-sm:max-w-40">{email}</span>
@@ -48,6 +50,7 @@ const ADMIN_NAV = (
     <NavLink to="/investors" className={navClass}>Investors</NavLink>
     <NavLink to="/treasury" className={navClass}>Treasury</NavLink>
     <NavLink to="/portfolio" className={navClass}>Portfolio</NavLink>
+    <NavLink to="/compliance" className={navClass}>Compliance</NavLink>
   </>
 );
 
@@ -90,6 +93,8 @@ function App() {
         <Route path="/portfolio" element={<PortfolioPage />} />
         <Route path="/portfolio/reports/:periodEnd" element={<ReportPage />} />
         <Route path="/portfolio/:id" element={<HoldingPage />} />
+        <Route path="/compliance" element={<CompliancePage />} />
+        <Route path="/compliance/:id" element={<FilingPage />} />
         <Route path="/treasury" element={<TreasuryPage />} />
         <Route path="/investors" element={<InvestorsPage />} />
         <Route path="/set-password" element={<SetPasswordPage />} />

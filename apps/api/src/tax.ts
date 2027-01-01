@@ -1,4 +1,5 @@
 import { formatCad, money } from '@tranche/engine';
+import { cell, toCsv } from './csv/write.ts';
 import { BRAND, INK, MUTED, left, printable, right, startPdf } from './pdf.ts';
 import type { ExitDto } from './services/exits.ts';
 
@@ -44,14 +45,11 @@ export function renderT5013Pdf(exit: ExitDto, recipient: Recipient): Promise<Buf
   return finish();
 }
 
-/** Quotes every cell, and stops a name like "=HYPERLINK(...)" running as a formula in a spreadsheet. */
-const cell = (value: string, isText = false) => `"${(isText && /^[=+\-@\t\r]/.test(value) ? `'${value}` : value).replaceAll('"', '""')}"`;
-
 export function renderT5013Csv(exit: ExitDto): string {
   const header = ['Mock summary, not a CRA form', 'Tax year', 'Partner', 'Province', 'Box 002', 'Box 003', 'Box 004', 'Box 005', 'Box 030', 'Box 113', 'Box 151'];
   const lines = exit.recipients.map(({ name, province, t5013: t }) => [
     cell(exit.dealName, true), cell(exit.taxYear), cell(name, true), cell(province ?? ''), cell(t.box002), cell(t.box003 ?? ''), cell(t.box004 ?? ''),
     cell(t.box005), cell(t.box030), cell(t.box113), cell(t.box151),
-  ].join(','));
-  return `\ufeff${[header.map((h) => cell(h)).join(','), ...lines].join('\r\n')}\r\n`;
+  ]);
+  return toCsv(header, lines);
 }
