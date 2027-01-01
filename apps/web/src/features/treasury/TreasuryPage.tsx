@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Button, Card, Cell, ErrorNote, Facts, Modal, PageHeader, Pending, Row, SelectField, StatusBadge, Table, TextField } from '../../components/ui.tsx';
 import { cad, cleanMoney, day, moment } from '../../lib/format.ts';
+import { useSession } from '../../lib/session.ts';
 import { type BankTransaction, type ImportSummary, fieldError, trpc } from '../../lib/trpc.ts';
 
 const isOut = (t: BankTransaction) => t.amount.startsWith('-');
@@ -44,6 +45,7 @@ function ImportCard() {
   const imports = useQuery(trpc.treasury.imports.queryOptions());
   const upload = useMutation(trpc.treasury.importStatement.mutationOptions());
   const sample = useMutation(trpc.treasury.importSample.mutationOptions());
+  const demoMode = useSession().data?.demoMode;
   const latest = imports.data?.[0];
 
   async function onFile(file: File | undefined) {
@@ -56,14 +58,14 @@ function ImportCard() {
   return (
     <Card title="Import a statement" actions={
       <div className="flex flex-wrap gap-2">
-        <Button small busy={sample.isPending} onClick={() => { upload.reset(); sample.mutate(); }}>Import Sample Bank CSV</Button>
+        {demoMode && <Button small busy={sample.isPending} onClick={() => { upload.reset(); sample.mutate(); }}>Import Sample Bank CSV</Button>}
         <Button small variant="primary" busy={upload.isPending} onClick={() => fileInput.current?.click()}>Choose CSV file</Button>
       </div>
     }>
       <input ref={fileInput} type="file" accept=".csv,text/csv" className="hidden" aria-label="Bank statement CSV" onChange={(e) => void onFile(e.target.files?.[0])} />
       <p className="text-sm text-muted">
-        Needs a date column and either an amount column or debit and credit columns. Rows already imported or recorded by hand are not counted twice.{' '}
-        <a href="/files/sample-statement.csv" download className="font-semibold text-brand underline">Download the sample</a> to see its deliberate mistakes.
+        Needs a date column and either an amount column or debit and credit columns. Rows already imported or recorded by hand are not counted twice.
+        {demoMode && <>{' '}<a href="/files/sample-statement.csv" download className="font-semibold text-brand underline">Download the sample</a> to see its deliberate mistakes.</>}
       </p>
       <div className="mt-3"><ErrorNote error={upload.error ?? sample.error} /></div>
       {latest && (

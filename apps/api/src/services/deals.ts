@@ -85,6 +85,15 @@ export async function listDeals(ctx: Ctx): Promise<DealDto[]> {
   return rows.map((row) => toDto(row, deployments.get(row.id), totals.get(row.id)));
 }
 
+/** What investors see: terms only, not how much others have put in. */
+export async function listOpenDeals(ctx: Ctx): Promise<Omit<DealDto, 'totals' | 'deployedOn'>[]> {
+  const rows = await ctx.db.select().from(deals).where(eq(deals.status, 'OPEN')).orderBy(desc(deals.createdAt), deals.name);
+  return rows.map((row) => {
+    const { totals: _totals, deployedOn: _deployedOn, ...terms } = toDto(row);
+    return terms;
+  });
+}
+
 export async function getDeal(ctx: Ctx, id: string): Promise<DealDto> {
   const [row] = await ctx.db.select().from(deals).where(eq(deals.id, id));
   if (!row) throw notFound('Deal');

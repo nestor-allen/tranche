@@ -22,7 +22,7 @@ async function balances(commitmentId: string): Promise<Record<string, string>> {
 describe('pledging', () => {
   it('creates a PLEDGED commitment with a unique reference and an audit event', async () => {
     const [deal, investor] = [await t.openDeal(), await t.newInvestor()];
-    const c = await t.api().commitments.pledge({ dealId: deal.id, investorId: investor.id, amount: '25000' });
+    const c = await t.pledge({ dealId: deal.id, investorId: investor.id, amount: '25000' });
     expect(c).toMatchObject({ status: 'PLEDGED', pledged: '25000.00', allocated: null, amountDue: null, received: '0.00' });
     expect(c.paymentReference).toMatch(/^TR-[2-9A-HJKMNP-TW-Z]{6}$/);
     expect(await path(c.id)).toEqual(['>PLEDGED']);
@@ -40,14 +40,14 @@ describe('pledging', () => {
   it('enforces the minimum, one live commitment per deal, and an open deal', async () => {
     const [deal, investor] = [await t.openDeal(), await t.newInvestor()];
     const input = { dealId: deal.id, investorId: investor.id, amount: '999.99' };
-    await expectError(t.api().commitments.pledge(input), 'BAD_REQUEST', /minimum commitment.*\$1,000\.00/);
-    const c = await t.api().commitments.pledge({ ...input, amount: '1000' });
-    await expectError(t.api().commitments.pledge({ ...input, amount: '1000' }), 'CONFLICT', /already has a commitment/);
+    await expectError(t.pledge(input), 'BAD_REQUEST', /minimum commitment.*\$1,000\.00/);
+    const c = await t.pledge({ ...input, amount: '1000' });
+    await expectError(t.pledge({ ...input, amount: '1000' }), 'CONFLICT', /already has a commitment/);
     await t.api().commitments.cancel({ id: c.id, reason: 'Changed mind' });
-    await t.api().commitments.pledge({ ...input, amount: '1000' }); // cancelled ones do not count
+    await t.pledge({ ...input, amount: '1000' }); // cancelled ones do not count
 
     const draft = await t.api().deals.create(dealTerms);
-    await expectError(t.api().commitments.pledge({ ...input, dealId: draft.id, amount: '1000' }), 'PRECONDITION_FAILED', /not open/);
+    await expectError(t.pledge({ ...input, dealId: draft.id, amount: '1000' }), 'PRECONDITION_FAILED', /not open/);
   });
 });
 
@@ -55,7 +55,7 @@ describe('allocation', () => {
   it('scales back an oversubscribed deal to the cent', async () => {
     const deal = await t.openDeal({ targetAmount: '100000' });
     for (const amount of ['50000', '50000', '50000']) {
-      await t.api().commitments.pledge({ dealId: deal.id, investorId: (await t.newInvestor()).id, amount });
+      await t.pledge({ dealId: deal.id, investorId: (await t.newInvestor()).id, amount });
     }
     const rows = await t.api().commitments.allocateDeal({ id: deal.id });
     expect(rows.map((r) => r.allocated).sort()).toEqual(['33333.33', '33333.33', '33333.34']);
@@ -65,7 +65,7 @@ describe('allocation', () => {
   it('leaves signed allocations alone and shares only what is left', async () => {
     const deal = await t.openDeal({ targetAmount: '100000' });
     const signed = await t.signed(deal.id, '60000');
-    const late = await t.api().commitments.pledge({ dealId: deal.id, investorId: (await t.newInvestor()).id, amount: '80000' });
+    const late = await t.pledge({ dealId: deal.id, investorId: (await t.newInvestor()).id, amount: '80000' });
     const rows = await t.api().commitments.allocateDeal({ id: deal.id });
     expect(Object.fromEntries(rows.map((r) => [r.id, r.allocated]))).toEqual({ [signed.id]: '60000.00', [late.id]: '40000.00' });
     await expectError(t.api().commitments.setAllocation({ id: signed.id, amount: '1' }), 'PRECONDITION_FAILED', /before the investor signs/);
@@ -74,7 +74,7 @@ describe('allocation', () => {
   it('caps manual allocations at the pledge and the remaining target', async () => {
     const deal = await t.openDeal({ targetAmount: '100000' });
     await t.signed(deal.id, '60000');
-    const { id } = await t.api().commitments.pledge({ dealId: deal.id, investorId: (await t.newInvestor()).id, amount: '50000' });
+    const { id } = await t.pledge({ dealId: deal.id, investorId: (await t.newInvestor()).id, amount: '50000' });
     await expectError(t.api().commitments.setAllocation({ id, amount: '50000.01' }), 'BAD_REQUEST', /exceed the amount pledged/);
     await expectError(t.api().commitments.setAllocation({ id, amount: '40000.01' }), 'BAD_REQUEST', /\$40,000\.00 of the target/);
     expect(await t.api().commitments.setAllocation({ id, amount: '40000' })).toMatchObject({ allocated: '40000.00', fee: '800.00', amountDue: '40800.00' });
@@ -84,7 +84,7 @@ describe('allocation', () => {
     const deal = await t.openDeal({ targetAmount: '100000' });
     const ids: string[] = [];
     for (let i = 0; i < 2; i++) {
-      ids.push((await t.api().commitments.pledge({ dealId: deal.id, investorId: (await t.newInvestor()).id, amount: '70000' })).id);
+      ids.push((await t.pledge({ dealId: deal.id, investorId: (await t.newInvestor()).id, amount: '70000' })).id);
     }
     // Hold the first change uncommitted while the second runs, so they always overlap.
     let second: Promise<PromiseSettledResult<unknown>[]> | undefined;
@@ -101,15 +101,15 @@ describe('allocation', () => {
 describe('signing', () => {
   it('requires KYC, then a current certification, then an allocation', async () => {
     const [deal, { id: investorId }] = [await t.openDeal(), await t.newInvestor()];
-    const { id } = await t.api().commitments.pledge({ dealId: deal.id, investorId, amount: '25000' });
-    const sign = (now = NOW) => t.api(now).commitments.sign({ id, signedName: 'Sig' });
+    const { id } = await t.pledge({ dealId: deal.id, investorId, amount: '25000' });
+    const sign = (now = NOW) => t.sign({ id, signedName: 'Sig' }, now);
 
     await expectError(sign(), 'PRECONDITION_FAILED', /Identity verification/);
     await t.api().investors.setKycStatus({ id: investorId, status: 'PENDING' });
     await expectError(sign(), 'PRECONDITION_FAILED', /Identity verification/);
     await t.api().investors.setKycStatus({ id: investorId, status: 'APPROVED' });
     await expectError(sign(), 'PRECONDITION_FAILED', /certification is required/);
-    await t.api().investors.certify({ investorId, category: 'k', riskAckSigned: true, signedName: 'Sig' });
+    await t.certify({ investorId, category: 'k', riskAckSigned: true, signedName: 'Sig' });
     await expectError(sign(), 'PRECONDITION_FAILED', /no allocation/);
     await t.api().commitments.setAllocation({ id, amount: '20000' });
     await expectError(sign(new Date('2027-06-16T16:00:00Z')), 'PRECONDITION_FAILED', /expired/);
@@ -169,7 +169,7 @@ describe('payments', () => {
 
   it('rejects unsigned commitments and future dates without writing anything', async () => {
     const deal = await t.openDeal();
-    const { id } = await t.api().commitments.pledge({ dealId: deal.id, investorId: (await t.newInvestor()).id, amount: '5000' });
+    const { id } = await t.pledge({ dealId: deal.id, investorId: (await t.newInvestor()).id, amount: '5000' });
     const signed = await t.signed(deal.id);
     const imports = async () => (await t.db.select({ n: count() }).from(bankImports))[0]!.n;
     const before = await imports();

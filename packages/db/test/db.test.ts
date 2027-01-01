@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   type Db, accreditationCertifications, bankImports, bankTransactions, commitmentEvents, commitments, deals,
   distributionAllocations, distributions, investors, journalEntries, ledgerEntries,
-  reconciliationMatches,
+  reconciliationMatches, users,
 } from '../src/index.ts';
 import { createTestDb } from '../src/testing.ts';
 
@@ -316,4 +316,10 @@ it('full lifecycle: fees, bank import, ledger and exit tie out to $0.00 in SQL',
   // The fully_allocated trigger rejects this if the payout is off by even a cent.
   await db.update(distributions).set({ status: 'FINAL' }).where(eq(distributions.id, dist!.id));
   expect(result.gp.total.gt(0)).toBe(true);
+});
+
+it('links every investor login to a record, and no administrator to one', async () => {
+  const [investor] = await db.insert(investors).values({ type: 'INDIVIDUAL', legalName: 'Login', email: 'login@example.com', province: 'ON' }).returning();
+  expect(await rejection(db.insert(users).values({ email: 'a@example.com', role: 'INVESTOR' }))).toMatch(/users_investor_link/);
+  expect(await rejection(db.insert(users).values({ email: 'a@example.com', role: 'ADMIN', investorId: investor!.id }))).toMatch(/users_investor_link/);
 });

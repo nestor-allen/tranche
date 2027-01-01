@@ -74,6 +74,12 @@ export const listByDeal = (ctx: Ctx, dealId: string): Promise<CommitmentDto[]> =
 export const listByInvestor = (ctx: Ctx, investorId: string): Promise<CommitmentDto[]> =>
   selectCommitments(ctx, eq(commitments.investorId, investorId));
 
+/** Reports someone else's commitment as missing, so ids cannot be probed. */
+export async function assertOwner(ctx: Ctx, id: string, investorId: string): Promise<void> {
+  const [row] = await ctx.db.select({ investorId: commitments.investorId }).from(commitments).where(eq(commitments.id, id));
+  if (row?.investorId !== investorId) throw notFound('Commitment');
+}
+
 async function getCommitment(ctx: Ctx, id: string): Promise<CommitmentDto> {
   const [dto] = await selectCommitments(ctx, eq(commitments.id, id));
   if (!dto) throw notFound('Commitment');

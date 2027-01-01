@@ -1,5 +1,5 @@
 import { cad, percent } from '../../lib/format.ts';
-import type { Deal } from '../../lib/trpc.ts';
+import type { Deal, OpenDealTerms } from '../../lib/trpc.ts';
 
 export function describeFee(fee: Deal['fee']): string {
   switch (fee.type) {
@@ -9,7 +9,7 @@ export function describeFee(fee: Deal['fee']): string {
   }
 }
 
-export const termFacts = (deal: Deal): [string, string][] => [
+export const termFacts = (deal: OpenDealTerms): [string, string][] => [
   ['Minimum', cad(deal.minCommitment)],
   ['Fee on top', describeFee(deal.fee)],
   ['Preferred return', `${percent(deal.prefRate)} ${deal.prefMethod === 'SIMPLE' ? 'simple' : 'compounding'}`],

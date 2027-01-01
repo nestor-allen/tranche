@@ -2,29 +2,25 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import type { AppRouter } from '@tranche/api';
 import type { inferRouterOutputs } from '@trpc/server';
 import { type FormEvent, type ReactNode, useState } from 'react';
-import { Link, useParams } from 'react-router';
 import { Badge, Button, Card, ErrorNote, Facts, Modal, PageHeader, Pending, StatusBadge, TextField } from '../../components/ui.tsx';
 import { cad, cleanMoney, day, outstanding } from '../../lib/format.ts';
-import { type Commitment, type Deal, type Investor, trpc } from '../../lib/trpc.ts';
+import { type Commitment, type Investor, type OpenDealTerms, trpc } from '../../lib/trpc.ts';
 import { termFacts } from '../deals/terms.ts';
 import { CertificationForm } from './CertificationForm.tsx';
 
 export function PortalPage() {
-  const { id = '' } = useParams();
-  const investor = useQuery(trpc.investors.get.queryOptions({ id }));
-  const commitments = useQuery(trpc.commitments.byInvestor.queryOptions({ id }));
-  const deals = useQuery(trpc.deals.list.queryOptions());
-  const payouts = useQuery(trpc.exits.byInvestor.queryOptions({ id }));
+  const investor = useQuery(trpc.portal.me.queryOptions());
+  const commitments = useQuery(trpc.portal.commitments.queryOptions());
+  const deals = useQuery(trpc.portal.openDeals.queryOptions());
+  const payouts = useQuery(trpc.portal.payouts.queryOptions());
   if (!investor.data || !commitments.data || !deals.data) {
     return <Pending error={investor.error ?? commitments.error ?? deals.error} />;
   }
   const live = new Set(commitments.data.filter((c) => c.status !== 'CANCELLED').map((c) => c.dealId));
-  const available = deals.data.filter((d) => d.status === 'OPEN' && !live.has(d.id));
+  const available = deals.data.filter((d) => !live.has(d.id));
   return (
-    // Keyed so half-filled forms never carry over from one investor to another.
-    <div key={id} className="mx-auto max-w-3xl space-y-5">
-      <PageHeader title={investor.data.legalName} subtitle={investor.data.email}
-        actions={<Link to="/invest" className="text-sm font-semibold text-brand hover:underline">Switch investor</Link>} />
+    <div className="mx-auto max-w-3xl space-y-5">
+      <PageHeader title={investor.data.legalName} subtitle={investor.data.email} />
       <Onboarding investor={investor.data} />
       <Card title="Your subscriptions">
         {commitments.data.length === 0 ? <p className="text-sm text-muted">Nothing yet. Pledge to an open deal below.</p> : (
@@ -36,7 +32,7 @@ export function PortalPage() {
       <Card title="Open deals">
         {available.length === 0 ? <p className="text-sm text-muted">No other deals are open right now.</p> : (
           <ul className="divide-y divide-line">
-            {available.map((d) => <OpenDeal key={d.id} deal={d} investorId={id} />)}
+            {available.map((d) => <OpenDeal key={d.id} deal={d} />)}
           </ul>
         )}
       </Card>
@@ -54,7 +50,7 @@ function Step({ title, badge, children }: { title: string; badge: ReactNode; chi
 }
 
 function Onboarding({ investor }: { investor: Investor }) {
-  const submitKyc = useMutation(trpc.investors.setKycStatus.mutationOptions());
+  const submitKyc = useMutation(trpc.portal.submitKyc.mutationOptions());
   const [renewing, setRenewing] = useState(false);
   const { kycStatus, certification } = investor;
   const certified = certification && !certification.expired;
@@ -66,12 +62,10 @@ function Onboarding({ investor }: { investor: Investor }) {
             <div className="space-y-3">
               <p className="text-muted">{kycStatus === 'REJECTED' ? 'The last check was not accepted. You can submit again.' : 'Simulated in this demo. No documents are collected.'}</p>
               <ErrorNote error={submitKyc.error} />
-              <Button small variant="primary" busy={submitKyc.isPending} onClick={() => submitKyc.mutate({ id: investor.id, status: 'PENDING' })}>Submit for verification</Button>
+              <Button small variant="primary" busy={submitKyc.isPending} onClick={() => submitKyc.mutate()}>Submit for verification</Button>
             </div>
           )}
-          {kycStatus === 'PENDING' && (
-            <p className="text-muted">The syndicate is reviewing this. To approve it yourself, go to <Link to="/investors" className="font-semibold text-brand underline">Investors</Link>.</p>
-          )}
+          {kycStatus === 'PENDING' && <p className="text-muted">The syndicate is reviewing this.</p>}
         </Step>
         <Step title="Accredited investor certification" badge={
           certified ? <Badge tone="progress">Certified</Badge> : certification ? <Badge tone="danger">Expired</Badge> : <Badge tone="neutral">Not started</Badge>
@@ -89,7 +83,7 @@ function Onboarding({ investor }: { investor: Investor }) {
   );
 }
 
-type Payout = inferRouterOutputs<AppRouter>['exits']['byInvestor'][number];
+type Payout = inferRouterOutputs<AppRouter>['portal']['payouts'][number];
 
 function Subscription({ commitment: c, investor, payout }: { commitment: Commitment; investor: Investor; payout: Payout | undefined }) {
   const [signing, setSigning] = useState(false);
@@ -134,7 +128,7 @@ function Subscription({ commitment: c, investor, payout }: { commitment: Commitm
 
 function SignModal({ commitment: c, onClose }: { commitment: Commitment; onClose: () => void }) {
   const [name, setName] = useState('');
-  const sign = useMutation(trpc.commitments.sign.mutationOptions({ onSuccess: onClose }));
+  const sign = useMutation(trpc.portal.sign.mutationOptions({ onSuccess: onClose }));
   const submit = (event: FormEvent) => { event.preventDefault(); sign.mutate({ id: c.id, signedName: name }); };
   return (
     <Modal title={`Subscribe to ${c.dealName}`} onClose={onClose}>
@@ -152,10 +146,10 @@ function SignModal({ commitment: c, onClose }: { commitment: Commitment; onClose
   );
 }
 
-function OpenDeal({ deal, investorId }: { deal: Deal; investorId: string }) {
+function OpenDeal({ deal }: { deal: OpenDealTerms }) {
   const [amount, setAmount] = useState('');
-  const pledge = useMutation(trpc.commitments.pledge.mutationOptions());
-  const submit = (event: FormEvent) => { event.preventDefault(); pledge.mutate({ dealId: deal.id, investorId, amount: cleanMoney(amount) }); };
+  const pledge = useMutation(trpc.portal.pledge.mutationOptions());
+  const submit = (event: FormEvent) => { event.preventDefault(); pledge.mutate({ dealId: deal.id, amount: cleanMoney(amount) }); };
   return (
     <li className="space-y-4 py-5 first:pt-0 last:pb-0">
       <div><h3 className="font-semibold">{deal.name}</h3><p className="text-sm text-muted">{deal.companyName} is raising {cad(deal.targetAmount)}</p></div>

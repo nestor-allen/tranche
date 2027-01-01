@@ -113,7 +113,7 @@ function Commitments({ deal, rows, onAction }: { deal: Deal; rows: Commitment[];
           {rows.map((c) => (
             <Row key={c.id}>
               <Cell wide>
-                <Link to={`/invest/${c.investorId}`} className="font-semibold hover:underline">{c.investorName}</Link>
+                <span className="font-semibold">{c.investorName}</span>
                 <span className="block text-xs text-muted">{c.paymentReference}</span>
               </Cell>
               <Cell label="Status"><StatusBadge status={c.status} /></Cell>

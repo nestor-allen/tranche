@@ -59,11 +59,12 @@ describe('sample statement', () => {
 });
 
 describe('over HTTP', () => {
-  const call = async (method: 'GET' | 'POST', path: string, input?: unknown, ctx = t.ctx()) => {
+  const call = async (method: 'GET' | 'POST', path: string, input?: unknown, { ctx = t.ctx(), investorId = null as string | null } = {}) => {
+    const cookies = await t.cookie(investorId);
     const app = buildApp(ctx);
     const response = await app.inject(method === 'GET'
-      ? { method, url: `/trpc/${path}${input ? `?input=${encodeURIComponent(JSON.stringify(input))}` : ''}` }
-      : { method, url: `/trpc/${path}`, payload: input as object });
+      ? { method, cookies, url: `/trpc/${path}${input ? `?input=${encodeURIComponent(JSON.stringify(input))}` : ''}` }
+      : { method, cookies, url: `/trpc/${path}`, payload: input as object });
     await app.close();
     return { status: response.statusCode, text: response.body, body: response.json() };
   };
@@ -76,14 +77,14 @@ describe('over HTTP', () => {
 
   it('rejects JSON numbers for money and names the field', async () => {
     const investor = (await t.api().investors.list())[0]!;
-    const { status, body } = await call('POST', 'commitments.pledge', { dealId: investor.id, investorId: investor.id, amount: 25000.1 });
+    const { status, body } = await call('POST', 'portal.pledge', { dealId: investor.id, amount: 25000.1 }, { investorId: investor.id });
     expect(status).toBe(400);
     expect(body.error.data.fields).toHaveProperty('amount');
   });
 
   it('does not leak SQL or stack traces from unexpected errors', async () => {
     const broken = new Proxy(t.ctx().db, { get: () => () => { throw new Error('select secret from investors'); } });
-    const { status, text } = await call('GET', 'deals.list', undefined, { ...t.ctx(), db: broken });
+    const { status, text } = await call('GET', 'deals.list', undefined, { ctx: { ...t.ctx(), db: broken } });
     expect(status).toBe(500);
     expect(text).not.toMatch(/secret|stack|\.ts/);
     expect(text).toContain('Something went wrong');

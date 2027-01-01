@@ -148,7 +148,7 @@ describe('review queue', () => {
 
   it('holds a payment for an unsigned pledge and refuses to assign it early', async () => {
     const deal = await t.openDeal();
-    const c = await t.api().commitments.pledge({ dealId: deal.id, investorId: (await t.newInvestor()).id, amount: '5000' });
+    const c = await t.pledge({ dealId: deal.id, investorId: (await t.newInvestor()).id, amount: '5000' });
     await load(csv(`2026-06-09,${c.paymentReference},5100`));
     const held = await find(c.paymentReference);
     expect(held).toMatchObject({ reviewReason: 'COMMITMENT_NOT_PAYABLE', suggestedCommitmentIds: [c.id] });

@@ -10,7 +10,7 @@ import { closeDeal, createDeal, openDeal } from './deals.ts';
 import { deployCapital } from './exits.ts';
 import { certifyInvestor, createInvestor, setKycStatus } from './investors.ts';
 
-const DEMO_DOMAIN = 'demo.example'; // reserved TLD: can never be a real address
+export const DEMO_DOMAIN = 'demo.example'; // reserved TLD: can never be a real address
 const DAY_MS = 86_400_000;
 
 export async function isDemoLoaded(ctx: Ctx): Promise<boolean> {

@@ -15,5 +15,6 @@
   },
   "devDependencies": {
     "fast-check": "^5.0.1"
-  }
+  },
+  "license": "UNLICENSED"
 }

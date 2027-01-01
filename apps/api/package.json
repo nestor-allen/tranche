@@ -7,12 +7,14 @@
     ".": "./src/router.ts"
   },
   "scripts": {
-    "dev": "node --watch src/server.ts",
+    "dev": "node --env-file=.env.development --watch src/server.ts",
     "start": "node src/server.ts",
     "test": "vitest run",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "admin:create": "node src/createAdmin.ts"
   },
   "dependencies": {
+    "@fastify/cookie": "^11.1.6",
     "@tranche/db": "*",
     "@tranche/engine": "*",
     "@trpc/server": "^11.37.2",
@@ -24,5 +26,6 @@
   },
   "devDependencies": {
     "@types/pdfkit": "^0.17.7"
-  }
+  },
+  "license": "UNLICENSED"
 }

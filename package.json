@@ -20,12 +20,14 @@
     "db:migrate": "npm run migrate -w @tranche/db",
     "dev": "concurrently -k -n api,web \"npm run dev -w @tranche/api\" \"npm run dev -w @tranche/web\"",
     "build": "npm run build -w @tranche/web",
-    "test:api": "npm test -w @tranche/api"
+    "test:api": "npm test -w @tranche/api",
+    "admin:create": "npm run admin:create -w @tranche/api --"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
     "concurrently": "^10.1.0",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
-  }
+  },
+  "license": "UNLICENSED"
 }

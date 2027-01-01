@@ -72,7 +72,7 @@ describe('investors', () => {
   it('requires Form 45-106F9 and a category that fits the investor', async () => {
     const { id: investorId } = await t.newInvestor();
     const certify = (category: string, riskAckSigned: boolean) =>
-      t.api().investors.certify({ investorId, category, riskAckSigned, signedName: 'Sig' });
+      t.certify({ investorId, category, riskAckSigned, signedName: 'Sig' });
     await expectError(certify('j', false), 'BAD_REQUEST', /45-106F9/);
     await expectError(certify('m', true), 'BAD_REQUEST', /does not apply/);
     expect((await certify('j', true)).certification).toMatchObject({ category: 'j', certifiedOn: '2026-06-15', expiresOn: '2027-06-15', expired: false });
@@ -80,9 +80,10 @@ describe('investors', () => {
 
   it('appends certifications and uses the newest', async () => {
     const investor = await t.readyInvestor();
-    const nextYear = t.api(new Date('2027-07-01T16:00:00Z'));
+    const later = new Date('2027-07-01T16:00:00Z');
+    const nextYear = t.api(later);
     expect(await nextYear.investors.get({ id: investor.id })).toMatchObject({ canSign: false, certification: { expired: true } });
-    await nextYear.investors.certify({ investorId: investor.id, category: 'l', riskAckSigned: true, signedName: 'Sig' });
+    await t.certify({ investorId: investor.id, category: 'l', riskAckSigned: true, signedName: 'Sig' }, later);
     expect(await nextYear.investors.get({ id: investor.id })).toMatchObject({ canSign: true, certification: { category: 'l', expiresOn: '2028-07-01' } });
     const rows = await t.db.select().from(accreditationCertifications).where(eq(accreditationCertifications.investorId, investor.id));
     expect(rows).toHaveLength(2);

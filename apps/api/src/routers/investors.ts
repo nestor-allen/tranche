@@ -1,13 +1,15 @@
 import { z } from 'zod';
-import { certificationInput, id, investorInput } from '../inputs.ts';
+import { id, investorInput } from '../inputs.ts';
+import { createSignInLink } from '../services/auth.ts';
 import * as investors from '../services/investors.ts';
-import { procedure, router } from '../trpc.ts';
+import { adminProcedure, router } from '../trpc.ts';
 
 export const investorsRouter = router({
-  list: procedure.query(({ ctx }) => investors.listInvestors(ctx)),
-  get: procedure.input(id).query(({ ctx, input }) => investors.getInvestor(ctx, input.id)),
-  create: procedure.input(investorInput).mutation(({ ctx, input }) => investors.createInvestor(ctx, input)),
-  setKycStatus: procedure.input(z.object({ id: z.uuid(), status: z.enum(['PENDING', 'APPROVED', 'REJECTED']) }))
+  list: adminProcedure.query(({ ctx }) => investors.listInvestors(ctx)),
+  get: adminProcedure.input(id).query(({ ctx, input }) => investors.getInvestor(ctx, input.id)),
+  create: adminProcedure.input(investorInput).mutation(({ ctx, input }) => investors.createInvestor(ctx, input)),
+  setKycStatus: adminProcedure.input(z.object({ id: z.uuid(), status: z.enum(['PENDING', 'APPROVED', 'REJECTED']) }))
     .mutation(({ ctx, input }) => investors.setKycStatus(ctx, input.id, input.status)),
-  certify: procedure.input(certificationInput).mutation(({ ctx, input }) => investors.certifyInvestor(ctx, input)),
+  /** For investors an administrator added, and for forgotten passwords. */
+  createSignInLink: adminProcedure.input(id).mutation(({ ctx, input }) => createSignInLink(ctx, input.id)),
 });

@@ -104,9 +104,9 @@ describe('exits', () => {
 });
 
 describe('T5013 downloads', () => {
-  const download = async (path: string) => {
+  const download = async (path: string, cookies?: Record<string, string>) => {
     const app = buildApp(t.ctx());
-    const response = await app.inject({ url: `/files/${path}` });
+    const response = await app.inject({ url: `/files/${path}`, cookies: cookies ?? (await t.cookie()) });
     await app.close();
     return response;
   };
@@ -131,6 +131,17 @@ describe('T5013 downloads', () => {
     const payouts = await t.api().exits.byInvestor({ id: lps[0]!.investorId });
     expect(payouts).toMatchObject([{ commitmentId: lps[0]!.id, total: '114800.00', status: 'FINAL' }]);
     expect(JSON.stringify(payouts)).not.toContain(lps[1]!.investorName);
+  });
+
+  it('gives investors their own slip and nothing else', async () => {
+    const { deal, lps } = await closedDeal();
+    await deploy(deal.id);
+    const final = await exit(deal.id);
+    const mine = await t.cookie(lps[0]!.investorId);
+    const status = async (file: string, cookies = mine) => (await download(file.startsWith('/') ? file.slice(1) : `t5013/${final.id}/${file}`, cookies)).statusCode;
+    expect(await status(lps[0]!.id)).toBe(200);
+    for (const other of [lps[1]!.id, 'gp', 'all.csv', '/sample-statement.csv']) expect([other, await status(other)]).toEqual([other, 404]);
+    for (const file of [lps[0]!.id, 'all.csv', '/sample-statement.csv']) expect([file, await status(file, {} as typeof mine)]).toEqual([file, 401]);
   });
 
   it('neutralizes spreadsheet formulas in names', async () => {

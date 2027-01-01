@@ -4,10 +4,12 @@ import { LoadDemo } from '../../components/LoadDemo.tsx';
 import { RaiseBar } from '../../components/RaiseBar.tsx';
 import { PageHeader, Pending, StatusBadge, buttonClass } from '../../components/ui.tsx';
 import { cad } from '../../lib/format.ts';
+import { useSession } from '../../lib/session.ts';
 import { trpc } from '../../lib/trpc.ts';
 
 export function DealsPage() {
   const deals = useQuery(trpc.deals.list.queryOptions());
+  const demoMode = useSession().data?.demoMode;
   if (!deals.data) return <Pending error={deals.error} />;
 
   if (deals.data.length === 0) {
@@ -16,7 +18,7 @@ export function DealsPage() {
         <title>Deals · Tranche</title>
         <h1 className="text-2xl font-bold tracking-tight">No deals yet</h1>
         <p className="mt-2 mb-6 text-muted">
-          Create your first deal, or load a sample syndicate with eight investors and four deals at different stages.
+          Create your first deal{demoMode && ', or load a sample syndicate with eight investors and four deals at different stages'}.
         </p>
         <div className="flex flex-wrap justify-center gap-3">
           <LoadDemo primary />

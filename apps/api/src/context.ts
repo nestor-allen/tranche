@@ -7,6 +7,23 @@ export interface Ctx {
   now: () => Date;
 }
 
+export interface SessionUser {
+  id: string;
+  email: string;
+  role: 'ADMIN' | 'INVESTOR';
+  /** Set exactly when the role is INVESTOR; a check constraint guarantees it. */
+  investorId: string | null;
+}
+
+/** What a tRPC procedure sees. Services only ever need `Ctx`. */
+export interface RequestCtx extends Ctx {
+  user: SessionUser | null;
+  sessionToken: string | null;
+  setSessionCookie: (token: string | null) => void;
+  ip: string;
+  demoMode: boolean;
+}
+
 const torontoFormat = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit',
 });

@@ -16,12 +16,12 @@ export function CertificationForm({ investor, onDone }: { investor: Investor; on
   const [code, setCode] = useState('');
   const [accepted, setAccepted] = useState<readonly string[]>([]);
   const [signedName, setSignedName] = useState('');
-  const certify = useMutation(trpc.investors.certify.mutationOptions(onDone ? { onSuccess: onDone } : {}));
+  const certify = useMutation(trpc.portal.certify.mutationOptions(onDone ? { onSuccess: onDone } : {}));
   const needsRiskAck = categories.find((c) => c.code === code)?.requiresRiskAck ?? false;
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    certify.mutate({ investorId: investor.id, category: code, riskAckSigned: needsRiskAck && accepted.length === RISKS.length, signedName });
+    certify.mutate({ category: code, riskAckSigned: needsRiskAck && accepted.length === RISKS.length, signedName });
   }
 
   return (

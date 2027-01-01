@@ -62,23 +62,32 @@ export const dealInput = z.object({
 });
 export type DealInput = z.output<typeof dealInput>;
 
+export const emailInput = z.string().trim().toLowerCase().pipe(z.email('Enter a valid email'));
+// Demo accounts skip the password, so nobody may sign up under their domain.
+const ownEmail = emailInput.refine((email) => !email.endsWith('@demo.example'), 'This address is reserved for the demo');
+
 export const investorInput = z.object({
   type: z.enum(['INDIVIDUAL', 'CORPORATION', 'TRUST']),
   legalName: text('Legal name'),
-  email: z.string().trim().toLowerCase().pipe(z.email('Enter a valid email')),
+  email: ownEmail,
   province: z.enum(['AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT'], 'Choose a province or territory'),
 });
 export type InvestorInput = z.output<typeof investorInput>;
 
-export const certificationInput = z.object({
-  investorId: z.uuid(),
+export const newPassword = z.string().min(12, 'Use at least 12 characters').max(200, 'Password is too long');
+export const registerInput = investorInput.extend({ password: newPassword });
+export type RegisterInput = z.output<typeof registerInput>;
+export const signInInput = z.object({ email: emailInput, password: z.string().min(1, 'Enter your password').max(200, 'Password is too long') });
+export const acceptLinkInput = z.object({ token: z.string().max(100), password: newPassword });
+
+export const ownCertificationInput = z.object({
   category: z.string(),
   riskAckSigned: z.boolean(),
   signedName: text('Signature'),
 });
-export type CertificationInput = z.output<typeof certificationInput>;
+export type CertificationInput = z.output<typeof ownCertificationInput> & { investorId: string };
 
-export const pledgeInput = z.object({ dealId: z.uuid(), investorId: z.uuid(), amount: positiveMoney });
+export const ownPledgeInput = z.object({ dealId: z.uuid(), amount: positiveMoney });
 export const allocationInput = z.object({ id: z.uuid(), amount: nonNegativeMoney });
 export const signInput = z.object({ id: z.uuid(), signedName: text('Signature') });
 export const cancelInput = z.object({ id: z.uuid(), reason: text('Reason', 500) });

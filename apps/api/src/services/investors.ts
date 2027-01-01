@@ -89,6 +89,12 @@ export function setKycStatus(ctx: Ctx, id: string, status: KycStatus): Promise<I
   });
 }
 
+/** An investor asks for an identity check. Only an administrator can reopen one that was approved. */
+export async function submitKyc(ctx: Ctx, id: string): Promise<InvestorDto> {
+  if ((await getInvestor(ctx, id)).kycStatus === 'APPROVED') throw blocked('Your identity check is already approved');
+  return setKycStatus(ctx, id, 'PENDING');
+}
+
 /** Appends a self-certification, valid for one year. */
 export async function certifyInvestor(ctx: Ctx, input: CertificationInput): Promise<InvestorDto> {
   const investor = await getInvestor(ctx, input.investorId);
